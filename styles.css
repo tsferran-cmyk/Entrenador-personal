@@ -232,6 +232,14 @@ h2, h3 {
   transform: none;
 }
 
+#monthly-delete-button { color: var(--danger); justify-self: center; min-height: 44px; }
+#mode-options:has(input:disabled) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#trainer-form .option-card:has(input:checked), #monthly-routine-list .next-routine {
+  border-color: var(--primary);
+  background: rgba(134, 239, 172, .09);
+}
+#proposed-fields { display: grid; gap: 18px; }
+#monthly-routine-detail { scroll-margin-top: 12px; }
 .monthly-routine-card { display: grid; gap: 8px; text-align: left; }
 .allocation-error { color: var(--danger); }
 #monthly-review-panel, #monthly-plan-entry { display: grid; gap: 16px; }
@@ -802,6 +810,45 @@ select:focus {
     grid-template-columns: repeat(2, 1fr);
   }
 
+  #app-screen { align-items: start; min-height: calc(100dvh - 24px); grid-template-columns: minmax(0, 1fr); }
+  #mode-options .mode-prefix, .topbar .eyebrow { display: none; }
+  .topbar .brand-row, .topbar h2, .topbar .status-pill { margin: 0; }
+  .topbar h2 { font-size: 1.15rem; }
+  #trainer-form p, #monthly-routine-list .eyebrow { margin: 0; line-height: 1.4; }
+  .topbar .brand-mark { width: 36px; height: 36px; }
+  .topbar .status-pill { max-width: 100%; overflow-wrap: anywhere; }
+  .topbar .topbar-actions { width: auto; flex-wrap: wrap; gap: 6px; }
+  .topbar:has(#logout-btn.hidden) { flex-direction: row; align-items: center; }
+  .app-shell, #quiz-panel, #monthly-review-panel, #trainer-form, .question-group,
+  #proposed-fields, .option-grid > *, .monthly-routine-card { min-width: 0; }
+  .app-shell { gap: 10px; grid-template-columns: minmax(0, 1fr); }
+  #quiz-panel, #monthly-review-panel, .topbar { padding: 14px; }
+  #trainer-form, #proposed-fields { gap: 16px; }
+  #trainer-form .question-group, #trainer-form .option-grid { gap: 7px; }
+  #trainer-form .option-card { min-height: 46px; padding: 6px; gap: 5px; font-size: .9rem; }
+  #trainer-form .option-card input { margin: 0; flex: none; }
+  #trainer-form .option-card:has(input[name="duration"]) input,
+  #mode-options input { position: absolute; opacity: 0; }
+  #trainer-form .option-card:focus-within { outline: 2px solid var(--primary); }
+  #trainer-form .option-grid:has(input[name="duration"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #mode-options:not(:has(input:disabled)), #monthly-type-fields .option-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #mode-options .option-card { font-size: .85rem; padding: 4px; min-height: 48px; }
+  #mode-options:not(:has(input:disabled)) { grid-template-columns: 1fr 1.4fr 1fr; }
+  #trainer-form input[type="number"] {
+    width: 100%; min-width: 0; min-height: 44px; font-size: 16px;
+    text-align: center; padding: 6px; border-radius: 10px;
+    color: var(--text); background: rgba(0,0,0,.2); border: 1px solid var(--line);
+  }
+  #monthly-type-fields label, #monthly-strength-fields label { font-size: .86rem; gap: 4px; }
+  #monthly-strength-fields .option-grid { align-items: end; }
+  #monthly-strength-fields .option-grid label:last-child { grid-column: 1 / -1; }
+  #monthly-plan-entry { padding: 12px; gap: 10px; }
+  #monthly-plan-entry .option-grid { grid-template-columns: 1fr; }
+  #monthly-plan-entry button { min-height: 46px; }
+  .monthly-routine-card { white-space: normal; line-height: 1.45; }
+  #monthly-routine-detail article { overflow-wrap: anywhere; }
   .dialog-actions {
     flex-direction: column-reverse;
   }

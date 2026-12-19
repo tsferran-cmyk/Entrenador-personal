@@ -2,9 +2,18 @@
 
 ## Plans mensuals i Pim pam
 
-En seleccionar entrenament auto-generat, primer es comprova si ja existeix
-el fitxer del mes. Si existeix, es mostren **Entrenar** i **Revisar entrenaments**;
-no es torna a generar ni es compara amb els valors del qüestionari.
+En generar el pla, l’aplicació torna al menú. Mentre hi hagi un pla del mes
+actual, s’oculta **Entrenament propi** i es manté **Pim pam**. Dins
+d’**Autogenerat**, **Revisar entrenaments** marca la rutina següent amb
+**Et toca**. La sessió comença quan prems **Entrenar**.
+
+**Esborrar el pla del mes** demana confirmació i en demana una segona si
+ja hi ha activitat, fins i tot parcial. Només es mou a la paperera de Drive
+el fitxer del pla actual. El log es conserva. Cada nou pla té un identificador
+propi que es desa també a la columna `ID del pla` del log. Així, la rotació
+i els recomptes del nou pla comencen de zero. Els plans antics sense
+identificador continuen llegint les files sense identificador.
+
 Entrenar obre la rutina següent a l'última sessió acabada i torna a la primera
 quan s'ha completat el cicle. Revisar mostra exercicis, modalitat, durada i
 sessions acabades aquest mes. En obrir una rutina es poden escollir i desar

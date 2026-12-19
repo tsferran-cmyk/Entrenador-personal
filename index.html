@@ -129,15 +129,14 @@
 
           <form id="trainer-form" class="stack-form">
             <div class="question-group">
-              <label>Quin tipus d'entrenament vols fer?</label>
-              <div class="option-grid three">
+              <div id="mode-options" class="option-grid three" role="radiogroup" aria-label="Tipus d’entrenament">
                 <label class="option-card">
                   <input type="radio" name="mode" value="propio" checked />
-                  <span>Entrenament propi</span>
+                  <span><span class="mode-prefix">Entrenament </span>Propi</span>
                 </label>
                 <label class="option-card">
                   <input type="radio" name="mode" value="auto-generat" />
-                  <span>Entrenament auto-generat</span>
+                  <span><span class="mode-prefix">Entrenament </span>Autogenerat</span>
                 </label>
                 <label class="option-card">
                   <input type="radio" name="mode" value="pim-pam" />
@@ -152,13 +151,14 @@
                 <button id="monthly-train-button" class="button primary" type="button">Entrenar</button>
                 <button id="monthly-review-button" class="button ghost" type="button">Revisar entrenaments</button>
               </div>
+              <button id="monthly-delete-button" class="button ghost hidden" type="button">Esborrar el pla del mes</button>
               <button id="monthly-retry-button" class="button ghost hidden" type="button">Tornar a comprovar</button>
             </div>
 
             <div id="proposed-fields" class="hidden">
               <div id="generated-workout-count-fields" class="question-group hidden">
                 <label for="generated-workout-count">Quants dies d’entrenament diferents vols aquest mes?</label>
-                <input id="generated-workout-count" name="generatedWorkoutCount" type="number" min="1" max="31" value="1" />
+                <input id="generated-workout-count" inputmode="numeric" name="generatedWorkoutCount" type="number" min="1" max="31" value="1" />
                 <p id="monthly-days-notice" class="simple-copy"></p>
               </div>
 
@@ -189,9 +189,9 @@
               <div id="monthly-type-fields" class="question-group hidden">
                 <label>Dies per tipus d’exercici</label>
                 <div class="option-grid three">
-                  <label>Força<input type="number" name="daysForca" min="0" max="31" value="1" /></label>
-                  <label>Mobilitat<input type="number" name="daysMobilitat" min="0" max="31" value="0" /></label>
-                  <label>Càrdio<input type="number" name="daysCardio" min="0" max="31" value="0" /></label>
+                  <label>Força<input type="number" inputmode="numeric" name="daysForca" min="0" max="31" value="1" /></label>
+                  <label>Mobilitat<input type="number" inputmode="numeric" name="daysMobilitat" min="0" max="31" value="0" /></label>
+                  <label>Càrdio<input type="number" inputmode="numeric" name="daysCardio" min="0" max="31" value="0" /></label>
                 </div>
                 <p id="monthly-type-total" role="status" aria-live="polite"></p>
               </div>
@@ -208,13 +208,13 @@
               <div id="monthly-strength-fields" class="question-group hidden">
                 <label>Dies de força per zona corporal</label>
                 <div class="option-grid four">
-                  <label>Tronc superior<input type="number" name="daysSuperior" min="0" max="31" value="0" /></label>
-                  <label>Tronc inferior<input type="number" name="daysInferior" min="0" max="31" value="0" /></label>
-                  <label>Core<input type="number" name="daysCore" min="0" max="31" value="0" /></label>
-                  <label>Cos sencer<input type="number" name="daysFullbody" min="0" max="31" value="0" /></label>
-                  <label>Superior + Inferior<input type="number" name="daysSuperiorInferior" min="0" max="31" value="0" /></label>
-                  <label>Superior + Core<input type="number" name="daysSuperiorCore" min="0" max="31" value="0" /></label>
-                  <label>Inferior + Core<input type="number" name="daysInferiorCore" min="0" max="31" value="0" /></label>
+                  <label>Tronc superior<input type="number" inputmode="numeric" name="daysSuperior" min="0" max="31" value="0" /></label>
+                  <label>Tronc inferior<input type="number" inputmode="numeric" name="daysInferior" min="0" max="31" value="0" /></label>
+                  <label>Core<input type="number" inputmode="numeric" name="daysCore" min="0" max="31" value="0" /></label>
+                  <label>Cos sencer<input type="number" inputmode="numeric" name="daysFullbody" min="0" max="31" value="0" /></label>
+                  <label>Superior + Inferior<input type="number" inputmode="numeric" name="daysSuperiorInferior" min="0" max="31" value="0" /></label>
+                  <label>Superior + Core<input type="number" inputmode="numeric" name="daysSuperiorCore" min="0" max="31" value="0" /></label>
+                  <label>Inferior + Core<input type="number" inputmode="numeric" name="daysInferiorCore" min="0" max="31" value="0" /></label>
                 </div>
                 <p id="monthly-strength-total" role="status" aria-live="polite"></p>
                 <p>Les zones es comparen només amb els dies de força. Els dies de mobilitat i càrdio no s’hi compten.</p>

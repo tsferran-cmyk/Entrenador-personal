@@ -38,6 +38,9 @@
  logs.push(['partial','2026-11-23','Auto-generat','2',plan.routines[1].exercises[0].id,'Partial','1/1','Sí',1,'']);
  logs.push(['personal','2026-11-23','Entrenament propi','1','','Personal','1/1','Sí',1,'Sí']);
  logs.push(['past','2026-10-23','Auto-generat','1','','Past','0/1','Sí',0,'Sí']);
+ check('Untagged logs cannot affect a new plan',monthlyUsageFromRows(plan,[logHeaders,...logs]).lastDay==='');
+ logHeaders.push('ID del pla');
+ logs.forEach(row=>row.push(plan.spec.generationId));
  stored.set(logFile.id,[logHeaders,...logs]);
  const usage=await readMonthlyPlanUsage(plan);
  check('Sets and duplicate rows count as one completed session',usage.counts.get('1')===1);
@@ -47,6 +50,7 @@
  finishWorkout(false);await wait(()=>monthlyEntry.status==='ready');
  await openMonthlyReview();
  check('Review lists both routine summaries',document.querySelectorAll('.monthly-routine-card').length===2);
+ check('Review highlights next routine',document.querySelector('.next-routine strong').textContent==='Entrenament 2');
  const summary=document.getElementById('monthly-routine-list').textContent;
  check('Summary shows exercise count, type, duration and monthly frequency',summary.includes('exercicis')&&summary.includes('Força')&&summary.includes('Mobilitat')&&summary.includes('15 min')&&summary.includes('Fet 1 vegada'));
  document.querySelector('.monthly-routine-card').click();
@@ -79,7 +83,7 @@
  check('Stale edits are rejected',rejected&&edits===1);
  const noMaterialPlan={...plan,spec:{...plan.spec,hasEquipment:false}};
  check('Editor respects equipment availability',monthlyExerciseCandidates(noMaterialPlan,noMaterialPlan.routines[0],noMaterialPlan.routines[0].exercises[0],catalog).every(candidate=>exerciseMatchesCriteria(candidate,{trainingType:'forca',focus:[exercise.assignedRegion],painZones:[],hasEquipment:false})));
- stored.get(logFile.id).push(['completion-two','2026-11-23','Auto-generat','2','','Finished','0/1','Sí',0,'Sí']);
+ stored.get(logFile.id).push(['completion-two','2026-11-23','Auto-generat','2','','Finished','0/1','Sí',0,'Sí',plan.spec.generationId]);
  await trainSavedMonthlyPlan();check('Rotation wraps to first routine',workoutDay==='1');
  finishWorkout(true);await wait(()=>monthlyEntry.status==='ready');
  check('Finishing writes one explicit session-completed marker',stored.get(logFile.id).some(row=>row[0]==='new-session'&&row[stored.get(logFile.id)[0].indexOf('Sessió completada')]==='Sí'));
@@ -88,10 +92,22 @@
  await appendWorkoutLogRow({id:'test',nameCa:'Fixture',source:'propi'},1,true);
  const extended=stored.get(legacyLog.id)[0];
  check('Old logs gain session identity and training type for reliable counts',extended.includes('Sessió ID')&&extended.includes('Tipus entrenament')&&stored.get(legacyLog.id)[1][0]==='Historical');
+ const savedFetch=window.fetch;
+ let trashRequest;
+ window.fetch=async(url,options)=>{trashRequest={url,options};return {ok:true,json:async()=>({trashed:true})};};
+ await trashMonthlyFile(file);
+ window.fetch=savedFetch;
+ check('Trash uses reversible PATCH for the plan only',trashRequest.url.includes('/files/'+file.id+'?') && trashRequest.options.method==='PATCH' && JSON.parse(trashRequest.options.body).trashed);
+ const logBeforeRecount=JSON.stringify(stored.get(logFile.id));
+ const freshPlan={...plan,spec:{...plan.spec,generationId:'another-plan'}};
+ const freshUsage=await readMonthlyPlanUsage(freshPlan);
+ check('New generation ignores previous completed and partial sessions',!freshUsage.lastDay&&!freshUsage.hasActivity&&[...freshUsage.counts.values()].every(value=>value===0));
+ check('Recount leaves the log intact',JSON.stringify(stored.get(logFile.id))===logBeforeRecount);
  const currentFind=findCurrentMonthlyPlanFile;findCurrentMonthlyPlanFile=async()=>{throw new Error('Fixture unavailable');};await refreshMonthlyEntry();
  check('Lookup failure shows retry instead of generating a duplicate',monthlyEntry.status==='error'&&!document.getElementById('monthly-retry-button').classList.contains('hidden')&&form.querySelector('button[type="submit"]').classList.contains('hidden'));
  findCurrentMonthlyPlanFile=currentFind;
  today=new Date('2026-12-01T12:00:00+01:00');await refreshMonthlyEntry();
+ check('New month shows own mode',!form.querySelector('[value="propio"]').disabled);
  check('New month does not offer previous month plan',monthlyEntry.status==='absent'&&document.getElementById('monthly-plan-entry').classList.contains('hidden')&&!proposedFields.classList.contains('hidden'));
  const oldData=new FormData();oldData.set('mode','auto-generat');oldData.set('monthlyExistingOnly','1');let expired=false;
  try{await monthlyFileForTraining(oldData);}catch(error){expired=/mes actual/.test(error.message);}

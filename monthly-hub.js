@@ -62,6 +62,7 @@ async function monthlyFileForTraining(formData) {
 }
 
 function monthlyUsageFromRows(plan, rows) {
+  let hasActivity = false;
   const headers = rows[0] || [], sessions = new Map();
   rows.slice(1).forEach((row, index) => {
     const record = Object.fromEntries(headers.map((header, column) => [header, row[column] ?? '']));
@@ -70,6 +71,8 @@ function monthlyUsageFromRows(plan, rows) {
     if (!plan.routines.some(routine => routine.day === day)) return;
     const date = String(getColumnValue(record, ['Data']));
     if (/^\d{4}-\d{2}/.test(date) && date.slice(0, 7).replace('-', '.') !== plan.month) return;
+    if (String(getColumnValue(record, ['ID del pla']) || '') !== (plan.spec?.generationId || '')) return;
+    if (['si', 'yes', 'completat'].includes(normalizeColumnName(getColumnValue(record, ['Completat', 'Sessió completada'])))) hasActivity = true;
     const sessionId = String(getColumnValue(record, ['Sessió ID'])) || date;
     if (!sessionId) return; // A row without any session identity cannot be counted reliably.
     const key = `${day}:${sessionId}`;
@@ -92,12 +95,12 @@ function monthlyUsageFromRows(plan, rows) {
   })).sort((a, b) => a.index - b.index);
   const counts = new Map(plan.routines.map(routine => [routine.day, 0]));
   completed.forEach(session => counts.set(session.day, counts.get(session.day) + 1));
-  return { counts, lastDay: completed.at(-1)?.day || '' };
+  return { counts, hasActivity, lastDay: completed.at(-1)?.day || '' };
 }
 
-async function readMonthlyPlanUsage(plan) {
+async function readMonthlyPlanUsage(plan, knownFiles) {
   const calendar = trainingCalendar();
-  const files = await collectDriveFiles(extractGoogleId(directoryInput.value.trim()));
+  const files = knownFiles || await collectDriveFiles(extractGoogleId(directoryInput.value.trim()));
   const log = files.find(file => file.name === `${String(calendar.month).padStart(2, '0')}.${calendar.year} - Log entrenament.xlsx`);
   return monthlyUsageFromRows(plan, log ? await readSpreadsheetRows({ ...log, cacheBust: Date.now() }) : []);
 }
@@ -107,7 +110,7 @@ async function nextSavedMonthlyDay(availableDays) {
   if (!plan) throw new Error('No hi ha cap pla del mes actual.');
   const usage = await readMonthlyPlanUsage(plan);
   const days = [...availableDays].sort((a, b) => Number(a) - Number(b));
-  return days[(days.indexOf(usage.lastDay) + 1) % days.length];
+  return nextRoutineDay(days, usage.lastDay);
 }
 
 function monthlyEntryOwnsForm() {
@@ -115,14 +118,20 @@ function monthlyEntryOwnsForm() {
 }
 
 function syncMonthlyEntryUi() {
+  const own = document.querySelector('[name="mode"][value="propio"]');
+  const hasPlan = monthlyEntry.month === trainingCalendar().key && !!monthlyEntry.plan;
+  own.closest('label').classList.toggle('hidden', hasPlan);
+  own.disabled = hasPlan;
+  if (hasPlan && own.checked) document.querySelector('[name="mode"][value="auto-generat"]').checked = true;
   const monthly = document.querySelector('[name="mode"]:checked')?.value === 'auto-generat';
   const panel = document.getElementById('monthly-plan-entry');
   if (!panel) return;
   panel.classList.toggle('hidden', !monthly || !monthlyEntryOwnsForm());
   const ready = monthlyEntry.status === 'ready';
   document.getElementById('monthly-plan-status').textContent = monthlyEntry.status === 'loading' ? 'Comprovant si ja tens un pla aquest mes…' : ready
-    ? `Ja tens ${monthlyEntry.plan.routines.length} entrenaments per al mes ${monthlyEntry.month}.` : monthlyEntry.error || '';
-  ['monthly-train-button', 'monthly-review-button'].forEach(id => {
+    ? `Pla de ${monthlyEntry.month} · ${monthlyEntry.plan.routines.length} ${monthlyEntry.plan.routines.length === 1 ? 'entrenament' : 'entrenaments'}` : monthlyEntry.error || '';
+  document.getElementById('monthly-train-button').textContent = monthlyEntry.nextDay ? 'Entrenar · Rutina ' + monthlyEntry.nextDay : 'Entrenar';
+  ['monthly-train-button', 'monthly-review-button', 'monthly-delete-button'].forEach(id => {
     document.getElementById(id).classList.toggle('hidden', !ready);
     document.getElementById(id).disabled = !ready;
   });
@@ -133,14 +142,18 @@ function refreshMonthlyEntry() {
   return withProgress(checkMonthlyEntry);
 }
 
-async function checkMonthlyEntry() {
+async function checkMonthlyEntry(files) {
   const request = ++monthlyEntryRequest, month = trainingCalendar().key;
-  monthlyEntry = { status: 'loading', month, file: null, plan: null };
+  const previous = monthlyEntry.month === month && !files ? monthlyEntry.plan : null;
+  monthlyEntry = { status: 'loading', month, file: null, plan: previous };
   updateWorkoutAllocationFields();
   try {
-    const plan = await loadSavedMonthlyPlan();
+    const current = files?.find(file => file.name === getCurrentMonthAutoFileName());
+    const plan = files && !current ? null : await loadSavedMonthlyPlan(current);
+    const usage = plan ? await readMonthlyPlanUsage(plan, files) : null;
+    const nextDay = plan ? nextRoutineDay(plan.routines.map(routine => routine.day), usage.lastDay) : '';
     if (request !== monthlyEntryRequest || month !== trainingCalendar().key) return;
-    monthlyEntry = plan ? { status: 'ready', month, file: plan.file, plan } : { status: 'absent', month, file: null, plan: null };
+    monthlyEntry = plan ? { status: 'ready', nextDay, month, file: plan.file, plan } : { status: 'absent', month, file: null, plan: null };
   } catch (error) {
     if (request !== monthlyEntryRequest) return;
     showWarning('No s’ha pogut comprovar el pla mensual. ' + error.message);
@@ -176,13 +189,21 @@ async function openMonthlyReview(day = '') {
     monthlyEntry = { status: 'ready', month: plan.month, file: plan.file, plan };
     const list = document.getElementById('monthly-routine-list'); list.replaceChildren();
     document.getElementById('monthly-routine-detail').replaceChildren();
-    status.textContent = `Mes ${plan.month}. Tria un entrenament per revisar-ne els exercicis.`;
+    const nextDay = nextRoutineDay(plan.routines.map(routine => routine.day), usage.lastDay);
+    status.textContent = `Mes ${plan.month} · Et toca l’entrenament ${nextDay}. Tria una rutina per veure els exercicis.`;
     plan.routines.forEach(routine => {
       const button = monthlyElement('button', '', 'button ghost monthly-routine-card'); button.type = 'button';
       button.append(monthlyElement('strong', `Entrenament ${routine.day}`), monthlyElement('span',
         `${routine.exercises.length} exercicis · ${trainingMap[routine.type]?.label || routine.type} · ${routine.duration ? `${routine.duration} min` : 'Durada no indicada'} · Fet ${usage.counts.get(routine.day) || 0} ${(usage.counts.get(routine.day) || 0) === 1 ? 'vegada' : 'vegades'} aquest mes`));
+      if (routine.day === nextDay) {
+        button.classList.add('next-routine');
+        button.prepend(monthlyElement('span', 'Et toca', 'eyebrow'));
+      }
       if (routine.focus.length) button.append(monthlyElement('span', routine.focus.map(zone => focusMap[zone] || zone).join(' + ')));
-      button.addEventListener('click', () => showMonthlyRoutineDetail(routine.day)); list.append(button);
+      button.addEventListener('click', () => {
+        showMonthlyRoutineDetail(routine.day);
+        document.getElementById('monthly-routine-detail').scrollIntoView({ block: 'start' });
+      }); list.append(button);
     });
     if (day && plan.routines.some(routine => routine.day === day)) showMonthlyRoutineDetail(day);
   } catch (error) { showWarning(error.message); status.textContent = error.message; document.getElementById('monthly-routine-list').replaceChildren(); document.getElementById('monthly-routine-detail').replaceChildren(); }
@@ -265,7 +286,73 @@ async function recordMonthlySessionCompletion() {
     { sessionCompleted: true, sessionId: workoutSessionId, sessionDay: workoutDay, sessionMode: workoutMode });
 }
 
+function nextRoutineDay(days, lastDay) {
+  return days[(days.indexOf(lastDay) + 1) % days.length];
+}
+
+async function generateMonthlyPlan(data) {
+  if (monthlyEntryOwnsForm()) return;
+  await monthlyFileForTraining(data);
+  await checkMonthlyEntry();
+  if (monthlyEntry.status === 'absent') throw new Error('No s’ha pogut recuperar el pla acabat de crear.');
+  document.getElementById('workout-complete-notice').classList.add('hidden');
+  quizPanel.scrollIntoView({ block: 'start' });
+}
+
+async function trashMonthlyFile(file) {
+  const response = await fetch('https://www.googleapis.com/drive/v3/files/' +
+    encodeURIComponent(file.id) + '?supportsAllDrives=true&fields=trashed', {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trashed: true })
+  });
+  if (!response.ok || !(await response.json()).trashed) {
+    throw new Error('No s’ha pogut moure el pla a la paperera. Comprova els permisos de Drive.');
+  }
+}
+
+async function deleteMonthlyPlan() {
+  const plan = monthlyEntry.plan;
+  if (!plan || plan.month !== trainingCalendar().key || monthlyEntry.status !== 'ready') return;
+  if (!window.confirm('Vols esborrar el pla de ' + plan.month + '? El fitxer anirà a la paperera. El log es conservarà.')) return;
+  const usage = await readMonthlyPlanUsage(plan);
+  if ((usage.hasActivity || usage.lastDay) && !window.confirm('Ja has entrenat amb aquest pla. Vols perdre les rutines i reiniciar els comptadors? Les sessions fetes es conservaran al log.')) return;
+  const file = await findCurrentMonthlyPlanFile();
+  if (!file?.id || file.id !== plan.file.id || file.name !== getCurrentMonthAutoFileName() ||
+      plan.month !== trainingCalendar().key || file.modifiedTime !== plan.file.modifiedTime) {
+    throw new Error('El pla ha canviat. Torna a obrir-lo abans d’esborrar-lo.');
+  }
+  await trashMonthlyFile(file);
+  monthlyEntryRequest++;
+  monthlyEntry = { status: 'absent', month: plan.month, file: null, plan: null };
+  window.driveFiles = (window.driveFiles || []).filter(item => item.id !== file.id);
+  loadedMonthlySpec = null;
+  document.querySelectorAll('#proposed-fields input[type="number"]').forEach(input => input.value = input.defaultValue);
+  const pending = getPendingWorkoutState();
+  if (pending?.mode === 'auto-generat' && pending.planMonth === plan.month) clearWorkoutState();
+  monthlyReviewDay = '';
+  monthlyEdit = null;
+  document.getElementById('monthly-routine-list').replaceChildren();
+  document.getElementById('monthly-routine-detail').replaceChildren();
+  document.getElementById('workout-complete-notice').classList.add('hidden');
+  updateWorkoutAllocationFields();
+  quizPanel.scrollIntoView({ block: 'start' });
+}
+
+function checkMonthChange() {
+  if ((!window.FITFLOW_CATALOG_PREVIEW && !accessToken) || !monthlyEntry.month || monthlyEntry.month === trainingCalendar().key) return;
+  loadedMonthlySpec = null;
+  document.getElementById('monthly-exercise-dialog').close();
+  document.getElementById('monthly-review-panel').classList.add('hidden');
+  if (workoutScreen.classList.contains('hidden') && !directorySettingsOpen) quizPanel.classList.remove('hidden');
+  void refreshMonthlyEntry();
+}
+
 function setupMonthlyHub() {
+  setInterval(checkMonthChange, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkMonthChange(); });
+  document.getElementById('monthly-delete-button').addEventListener('click', () =>
+    withProgress(deleteMonthlyPlan).catch(error => showWarning(error.message)));
   document.getElementById('monthly-train-button')?.addEventListener('click', () => withProgress(trainSavedMonthlyPlan));
   document.getElementById('monthly-review-button')?.addEventListener('click', () => withProgress(() => openMonthlyReview()));
   document.getElementById('monthly-retry-button')?.addEventListener('click', refreshMonthlyEntry);
