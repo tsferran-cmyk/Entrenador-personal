@@ -4,6 +4,20 @@
  // Keep the real DOM, event handlers, workout reader, start and render functions.
  // Only Google authentication, Drive IO and log writing are replaced by fixtures.
  localStorage.clear();
+ window.driveFiles=[{name:'Catàleg exercicis.xlsx'},{name:'Rutines 2026.xlsx'}];
+ catalogPrefixInput.value='  rutines ';
+ check('Custom prefix ignores case and spaces',findCatalogFile()===window.driveFiles[1]);
+ catalogPrefixInput.value='';
+ check('Default catalog prefix',findCatalogFile()===window.driveFiles[0]);
+ window.driveFiles=[];
+ const session={email:'demo@example.org',client:GOOGLE_CLIENT_ID,expires:Date.now()+3600000,token:'fixture'};
+ sessionStorage.setItem(driveSessionKey,JSON.stringify(session));
+ check('Another user cannot restore session',!restoreDriveSession({email:'other@example.org'}));
+ check('Valid session is restored',restoreDriveSession(session) && accessToken==='fixture');
+ sessionStorage.setItem(driveSessionKey,JSON.stringify({...session,expires:Date.now()-1}));
+ check('Expired session is ignored',!restoreDriveSession(session));
+ sessionStorage.removeItem(driveSessionKey);
+ accessToken=null;
  setupGoogleAuth=()=>{};
  requestDriveAccess=()=>{};
  ensureMonthlyTrainingLog=async()=>{};

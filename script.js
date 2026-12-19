@@ -3,6 +3,9 @@ const GOOGLE_API_KEY = window.GOOGLE_API_KEY || 'YOUR_GOOGLE_API_KEY';
 const USER_KEY = 'fitflow-user';
 const DIRECTORY_KEY = 'fitflow-directory';
 const DIRECTORY_STATUS_KEY = 'fitflow-directory-status';
+const CATALOG_PREFIX_KEY = 'fitflow-catalog-prefix';
+const catalogPrefixInput = document.getElementById('catalog-file-prefix');
+const catalogPrefix = () => catalogPrefixInput.value.trim() || 'Catàleg exercicis';
 const TRAINING_PREFIX_KEY = 'fitflow-training-prefix';
 const TRAINING_FILE_KEY = 'fitflow-training-file';
 const TRAINING_FILE_VERSION_KEY = 'fitflow-training-file-version';
@@ -126,6 +129,7 @@ function setUser(user) {
 
 function clearUser() {
   localStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem(driveSessionKey);
   accessToken = null;
   setAccessStatus(false);
   showLogin();
@@ -183,6 +187,7 @@ function updateDirectoryFlow(openSettings = false) {
 
 function loadDirectoryPreference() {
   const saved = localStorage.getItem(DIRECTORY_KEY);
+  catalogPrefixInput.value = localStorage.getItem(CATALOG_PREFIX_KEY) || '';
   const savedPrefix = localStorage.getItem(TRAINING_PREFIX_KEY);
   if (saved) {
     directoryInput.value = saved;
@@ -197,6 +202,7 @@ function saveDirectoryPreference() {
   const directoryValue = directoryInput.value.trim();
   if (!directoryValue) {
     directoryValidationResult.innerHTML = '<strong>Falta el directori.</strong><br />Indica una URL o ID de Google Drive.';
+    showWarning(directoryValidationResult.innerText || directoryValidationResult.textContent);
     setDirectoryStatus(false);
     updateDirectoryFlow(true);
     return;
@@ -204,9 +210,11 @@ function saveDirectoryPreference() {
 
   if (rememberDirectory.checked) {
     localStorage.setItem(DIRECTORY_KEY, directoryValue);
+    localStorage.setItem(CATALOG_PREFIX_KEY, catalogPrefix());
     localStorage.setItem(TRAINING_PREFIX_KEY, trainingFilePrefixInput.value.trim() || 'entrenament');
   } else {
     localStorage.removeItem(DIRECTORY_KEY);
+    localStorage.removeItem(CATALOG_PREFIX_KEY);
     localStorage.removeItem(TRAINING_PREFIX_KEY);
     localStorage.removeItem(TRAINING_FILE_KEY);
   }
@@ -476,7 +484,7 @@ function createWorkoutPlan(formData) {
       <h3>Entrenament propi</h3>
       <p>Has seleccionat llegir el teu propi entrenament des del directori autoritzat.</p>
       <p><strong>Directori seleccionat:</strong> ${directoryInput.value.trim() || 'No definit'}</p>
-      <p><strong>Fitxer seleccionat:</strong> ${selectedTrainingFile?.name || 'No trobat'}</p>
+      <p><strong>Fitxer seleccionat:</strong> ${escapeMarkup(selectedTrainingFile?.name || 'No trobat')}</p>
       <p><strong>Accés:</strong> ${userStatus.textContent}</p>
     `;
   }
@@ -523,6 +531,7 @@ function createFallbackWorkoutExercises(formData) {
 
 function downloadSpreadsheetTemplate(type) {
   if (!window.XLSX) {
+    showWarning('La llibreria Excel encara no està disponible. Torna-ho a provar en uns segons.');
     directoryValidationResult.innerHTML = '<strong>La llibreria Excel encara no està disponible.</strong><br />Torna-ho a provar en uns segons.';
     return;
   }
@@ -988,10 +997,8 @@ function findReplacementExercise(currentExercise) {
 }
 
 function findCatalogFile() {
-  const savedFile = JSON.parse(localStorage.getItem('fitflow-catalog-file') || 'null');
-  if (savedFile?.id) return savedFile;
   return (window.driveFiles || []).find((file) => file.mimeType !== 'application/vnd.google-apps.folder'
-    && file.name.toLocaleLowerCase().startsWith('catàleg exercicis'));
+    && file.name.toLocaleLowerCase().startsWith(catalogPrefix().toLocaleLowerCase()));
 }
 
 async function readSpreadsheetRows(file) {
@@ -1039,7 +1046,7 @@ async function ensureMonthlyTrainingLog(exercises, formData) {
   const templateFile = files.find((file) => file.name.toLocaleLowerCase().startsWith('plantilla log entrenament'));
   if (formData.get('mode') === 'pim-pam') {
     const catalogFile = files.find((file) => file.mimeType !== 'application/vnd.google-apps.folder'
-      && file.name.toLocaleLowerCase().startsWith('catàleg exercicis'));
+      && file.name.toLocaleLowerCase().startsWith(catalogPrefix().toLocaleLowerCase()));
     if (catalogFile) {
       try {
         const catalogRows = await readSpreadsheetRows(catalogFile);
@@ -1259,6 +1266,7 @@ async function resumeWorkout(state) {
   appScreen.classList.add('workout-active');
   calendarPanel.classList.add('hidden');
   document.getElementById('workout-complete-notice').classList.add('hidden');
+  showWarning(workoutSetupMessage);
   document.getElementById('workout-setup-message').textContent = workoutSetupMessage;
   document.getElementById('workout-setup-notice').classList.toggle('hidden', !workoutSetupMessage);
   document.getElementById('total-time').textContent = formatElapsedTime(workoutTotalSeconds);
@@ -1357,8 +1365,8 @@ function renderCurrentExercise() {
 
   const video = document.getElementById('exercise-video');
   const videoSourceLabel = exercise.source === 'propi' ? 'fitxer d’entrenament propi' : 'catàleg';
-  video.innerHTML = exercise.videoUrl
-    ? `<span>Vídeo</span><a href="${exercise.videoUrl}" target="_blank" rel="noopener">Obrir</a>`
+  video.innerHTML = /^https?:\/\//i.test(exercise.videoUrl)
+    ? `<span>Vídeo</span><a href="${escapeMarkup(exercise.videoUrl)}" target="_blank" rel="noopener">Obrir</a>`
     : `<span>Vídeo</span><small>Sense link</small>`;
 }
 
@@ -1387,12 +1395,14 @@ async function commitSeriesChange() {
 }
 
 function showWorkoutSetupError(message) {
+  showWarning(message);
   const notice = document.getElementById('workout-setup-notice');
   document.getElementById('workout-setup-message').textContent = message;
   notice.classList.remove('hidden');
 }
 
 function showWorkoutFormError(message) {
+  showWarning(message);
   document.getElementById('monthly-review-panel')?.classList.add('hidden');
   const error = document.getElementById('workout-form-error');
   error.textContent = message;
@@ -1426,6 +1436,7 @@ async function startWorkout(formData) {
   if (!workoutExercises.length) {
     const formError = document.getElementById('workout-form-error');
     formError.textContent = workoutSetupMessage || 'No s’ha pogut preparar l’entrenament propi.';
+    showWarning(formError.textContent);
     formError.classList.remove('hidden');
     quizPanel.classList.remove('hidden');
     workoutScreen.classList.add('hidden');
@@ -1454,6 +1465,7 @@ async function startWorkout(formData) {
   calendarPanel.classList.add('hidden');
   document.getElementById('workout-complete-notice').classList.add('hidden');
   const setupNotice = document.getElementById('workout-setup-notice');
+  showWarning(workoutSetupMessage);
   document.getElementById('workout-setup-message').textContent = workoutSetupMessage;
   setupNotice.classList.toggle('hidden', !workoutSetupMessage);
   document.getElementById('total-time').textContent = formatElapsedTime(workoutTotalSeconds);
@@ -1473,10 +1485,10 @@ function finishWorkout(completed = false) {
   if (workoutMode === 'auto-generat') {
     monthlyEntry = { ...monthlyEntry, status: 'loading', month: trainingCalendar().key };
     updateWorkoutAllocationFields();
-    const completion = completed ? recordMonthlySessionCompletion() : Promise.resolve();
+    const completion = completed ? withProgress(recordMonthlySessionCompletion) : Promise.resolve();
     void completion.then(() => refreshMonthlyEntry()).catch(error => showWorkoutFormError(`No s’ha pogut registrar el final de la sessió. ${error.message}`));
   }
-  void reviewTriedExercises(finishedExercises);
+  void withProgress(() => reviewTriedExercises(finishedExercises));
 }
 
 function advanceExercise() {
@@ -1523,13 +1535,30 @@ function extractGoogleId(value) {
   return null;
 }
 
-function requestDriveAccess(prompt = 'consent') {
+const driveSessionKey = 'fitflow-drive-session';
+
+function restoreDriveSession(user) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(driveSessionKey));
+    if (saved?.email === user.email && saved.client === GOOGLE_CLIENT_ID &&
+        saved.expires > Date.now() + 60000 && saved.token) {
+      accessToken = saved.token;
+      setAccessStatus(true);
+      if (directoryInput.value.trim()) validateDriveDirectory(directoryInput.value);
+      return true;
+    }
+  } catch (error) { console.warn('Sessió no disponible', error); }
+  return false;
+}
+
+function requestDriveAccess(prompt = '') {
   if (!tokenClient) {
     console.warn('Google token client no està preparat.');
     return;
   }
 
-  tokenClient.requestAccessToken({ prompt });
+  const user = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+  tokenClient.requestAccessToken({ prompt, hint: user?.email });
 }
 
 function setupGoogleAuth() {
@@ -1542,7 +1571,21 @@ function setupGoogleAuth() {
     client_id: GOOGLE_CLIENT_ID,
     scope: 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/spreadsheets',
     callback: (response) => {
+      sessionStorage.removeItem(driveSessionKey);
       accessToken = response.access_token || null;
+      if (!accessToken) {
+        setAccessStatus(false);
+        googleLoginHeader?.classList.remove('hidden');
+        showWarning('No s’ha autoritzat l’accés a Drive. Torna a connectar el compte de Google.');
+        return;
+      }
+      const user = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+      if (user && response.expires_in) {
+        sessionStorage.setItem(driveSessionKey, JSON.stringify({
+          email: user.email, client: GOOGLE_CLIENT_ID, token: accessToken,
+          expires: Date.now() + Number(response.expires_in) * 1000
+        }));
+      }
       if (accessToken) {
         setAccessStatus(true);
         googleLoginHeader?.classList.add('hidden');
@@ -1553,6 +1596,7 @@ function setupGoogleAuth() {
       }
     },
     error_callback: () => {
+      sessionStorage.removeItem(driveSessionKey);
       accessToken = null;
       setAccessStatus(false);
       googleLoginHeader?.classList.remove('hidden');
@@ -1598,19 +1642,25 @@ function handleCredentialResponse(response) {
   };
 
   setUser(user);
+  sessionStorage.removeItem(driveSessionKey);
   requestDriveAccess();
   showApp();
   loadDirectoryPreference();
   updateDirectoryFlow();
 }
 
-async function validateDriveDirectory(rawUrl) {
+function validateDriveDirectory(rawUrl) {
+  return withProgress(() => checkDriveDirectory(rawUrl));
+}
+
+async function checkDriveDirectory(rawUrl) {
   const resultBox = directoryValidationResult;
   const url = rawUrl.trim();
   const id = extractGoogleId(url);
 
   if (!url || !id) {
     resultBox.innerHTML = '<strong>Directori no vàlid.</strong><br />Indica una URL o ID de Google Drive vàlid.';
+    showWarning(directoryValidationResult.innerText || directoryValidationResult.textContent);
     setDirectoryStatus(false);
     updateDirectoryFlow(true);
     return;
@@ -1621,6 +1671,7 @@ async function validateDriveDirectory(rawUrl) {
       <strong>Primer has d’iniciar sessió amb Google.</strong><br />
       Necessitem autoritzar l’accés a Google Drive per poder llegir el directori o full compartit.
     `;
+    showWarning(directoryValidationResult.innerText || directoryValidationResult.textContent);
     setDirectoryStatus(false);
     updateDirectoryFlow(true);
     return;
@@ -1648,13 +1699,16 @@ async function validateDriveDirectory(rawUrl) {
 
     resultBox.innerHTML = `
       <strong>Validació correcta.</strong><br />
-      <strong>ID:</strong> ${id}<br />
+      <strong>ID:</strong> ${escapeMarkup(id)}<br />
       <strong>Fitxers:</strong> ${fitxers}<br />
       <strong>Carpetes:</strong> ${carpetes}<br />
-      <strong>Fitxer d'entrenament:</strong> ${selectedTrainingFile?.name || `No s'ha trobat cap fitxer amb el prefix "${prefix}"`}<br />
-      ${selectedTrainingFile?.path ? `<strong>Ubicació:</strong> ${selectedTrainingFile.path}<br />` : ''}
+      <strong>Fitxer d'entrenament:</strong> ${escapeMarkup(selectedTrainingFile?.name || `No s'ha trobat cap fitxer amb el prefix "${prefix}"`)}<br />
+      ${selectedTrainingFile?.path ? `<strong>Ubicació:</strong> ${escapeMarkup(selectedTrainingFile.path)}<br />` : ''}
       <strong>Accés:</strong> autoritzat amb Google OAuth.
     `;
+    const catalogInfo = document.createElement('p');
+    catalogInfo.textContent = 'Catàleg: ' + (findCatalogFile()?.name || 'Cap coincidència amb «' + catalogPrefix() + '»');
+    resultBox.append(catalogInfo);
     setDirectoryStatus(true);
     setAccessStatus(true);
     updateDirectoryFlow();
@@ -1662,11 +1716,13 @@ async function validateDriveDirectory(rawUrl) {
     resultBox.innerHTML = `
       <strong>No s’ha pogut validar el directori.</strong><br />
       Pot passar perquè el link no és accessible per aquest compte, perquè la carpeta no està compartida correctament o perquè falta autorització.
-      <small>Error ${error.status || ''}: ${error.message}</small>
+      <small>Error ${error.status || ''}: ${escapeMarkup(error.message)}</small>
     `;
+    showWarning(directoryValidationResult.innerText || directoryValidationResult.textContent);
     setDirectoryStatus(false);
     updateDirectoryFlow(true);
     if (error.status === 401) {
+      sessionStorage.removeItem(driveSessionKey);
       accessToken = null;
       setAccessStatus(false);
       googleLoginHeader?.classList.remove('hidden');
@@ -1764,6 +1820,47 @@ function selectLatestTrainingFile(files, prefix) {
   })[0];
 }
 
+function escapeMarkup(value) {
+  const element = document.createElement('span');
+  element.textContent = value;
+  return element.innerHTML.replaceAll('"', '&quot;');
+}
+
+function showWarning(message) {
+  if (!message) return;
+  const dialog = document.getElementById('action-warning');
+  const copy = document.getElementById('warning-text');
+  copy.textContent = dialog.open ? copy.textContent + '\n\n' + message : message;
+  dialog.oncancel = event => event.preventDefault();
+  dialog.querySelector('button').onclick = () => dialog.close();
+  if (!dialog.open) dialog.showModal();
+}
+
+let pendingActions = 0;
+async function withProgress(action) {
+  const progress = document.getElementById('action-progress');
+  if (++pendingActions === 1) {
+    progress.oncancel = event => event.preventDefault();
+    progress.showModal();
+  }
+  try {
+    return await action();
+  } finally {
+    if (--pendingActions === 0) progress.close();
+  }
+}
+
+function submitAction(form, action) {
+  form?.addEventListener('submit', event => {
+    event.preventDefault();
+    if (form.dataset.pending) return;
+    form.dataset.pending = 'true';
+    withProgress(() => action(event))
+      .catch(error => showWarning(error.message))
+      .finally(() => delete form.dataset.pending);
+  });
+}
+
 function initApp() {
   setupMonthlyHub();
   const directoryForm = document.getElementById('directory-form');
@@ -1801,11 +1898,22 @@ function initApp() {
     setDirectoryStatus(false);
   });
 
+  catalogPrefixInput.addEventListener('input', () => {
+    catalogExercises = [];
+    setDirectoryStatus(false);
+  });
+
   trainingFilePrefixInput?.addEventListener('input', () => {
     setDirectoryStatus(false);
   });
 
   if (trainerForm) {
+    trainerForm.addEventListener('focusin', ({ target }) => {
+      if (target.matches('input[type="number"][min="0"]') && target.value === '0') target.value = '';
+    });
+    trainerForm.addEventListener('focusout', ({ target }) => {
+      if (target.matches('input[type="number"][min="0"]') && !target.value && !target.validity.badInput) target.value = '0';
+    });
     trainerForm.addEventListener('input', updateWorkoutAllocationFields);
     trainerForm.addEventListener('change', updateWorkoutAllocationFields);
     trainerForm.addEventListener('change', event => {
@@ -1814,7 +1922,7 @@ function initApp() {
     trainerForm.addEventListener('submit', (event) => {
       event.preventDefault();
       const formData = new FormData(event.currentTarget);
-      startWorkout(formData);
+      void withProgress(() => startWorkout(formData)).catch(error => showWarning(error.message));
     });
   }
 
@@ -1843,10 +1951,9 @@ function initApp() {
     editor.focus();
     editor.select();
   });
-  document.getElementById('exercise-series-editor')?.addEventListener('blur', commitSeriesChange);
+  document.getElementById('exercise-series-editor')?.addEventListener('blur', () => withProgress(commitSeriesChange));
   document.getElementById('cancel-exercise-button')?.addEventListener('click', () => exerciseDialog.close());
-  document.getElementById('exercise-log-form')?.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  submitAction(document.getElementById('exercise-log-form'), async (event) => {
     exerciseDialog.close();
     const hasLoggedData = ['completed-reps', 'completed-weight', 'completed-discomfort']
       .some((id) => document.getElementById(id).value.trim());
@@ -1873,8 +1980,7 @@ function initApp() {
     advanceExercise();
   });
   document.getElementById('cancel-empty-exercise-button')?.addEventListener('click', () => emptyExerciseDialog.close());
-  document.getElementById('empty-exercise-form')?.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  submitAction(document.getElementById('empty-exercise-form'), async (event) => {
     emptyExerciseDialog.close();
     try {
       await appendWorkoutLogRow(workoutExercises[currentExerciseIndex], currentSeriesIndex + 1, true);
@@ -1887,8 +1993,7 @@ function initApp() {
   });
   document.getElementById('replace-exercise-button')?.addEventListener('click', () => replaceExerciseDialog.showModal());
   document.getElementById('cancel-replace-button')?.addEventListener('click', () => replaceExerciseDialog.close());
-  document.getElementById('replace-exercise-form')?.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  submitAction(document.getElementById('replace-exercise-form'), async (event) => {
     const currentExercise = workoutExercises[currentExerciseIndex];
     const reason = new FormData(event.currentTarget).get('replaceReason');
     const replacement = findReplacementExercise(currentExercise);
@@ -1926,13 +2031,13 @@ function initApp() {
     } else {
       const setupNotice = document.getElementById('workout-setup-notice');
       document.getElementById('workout-setup-message').textContent = 'No hi ha cap altre exercici del mateix tipus disponible. Et quedes en aquest exercici.';
+      showWarning(document.getElementById('workout-setup-message').textContent);
       setupNotice.classList.remove('hidden');
     }
   });
   document.getElementById('skip-exercise-button')?.addEventListener('click', () => skipExerciseDialog.showModal());
   document.getElementById('cancel-skip-button')?.addEventListener('click', () => skipExerciseDialog.close());
-  document.getElementById('skip-exercise-form')?.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  submitAction(document.getElementById('skip-exercise-form'), async (event) => {
     workoutExercises[currentExerciseIndex].status = 'Saltat';
     try {
       await appendWorkoutLogRow(workoutExercises[currentExerciseIndex], currentSeriesIndex + 1, false, { notes: 'Saltat' });
@@ -1948,7 +2053,7 @@ function initApp() {
     event.preventDefault();
     const state = getPendingWorkoutState();
     resumeWorkoutDialog.close();
-    if (state) resumeWorkout(state);
+    if (state) void withProgress(() => resumeWorkout(state)).catch(error => showWarning(error.message));
   });
   document.getElementById('discard-resume-button')?.addEventListener('click', () => {
     clearWorkoutState();
@@ -1965,7 +2070,7 @@ function initApp() {
     calendarPanel.classList.remove('hidden');
     quizPanel.classList.add('hidden');
     workoutScreen.classList.add('hidden');
-    renderCalendar();
+    void withProgress(renderCalendar).catch(error => showWarning(error.message));
   };
   document.getElementById('home-calendar-button')?.addEventListener('click', openCalendar);
   document.getElementById('close-calendar-button')?.addEventListener('click', () => {
@@ -1974,14 +2079,14 @@ function initApp() {
   });
   document.getElementById('calendar-previous-button')?.addEventListener('click', () => {
     calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1);
-    renderCalendar();
+    void withProgress(renderCalendar).catch(error => showWarning(error.message));
   });
   document.getElementById('calendar-next-button')?.addEventListener('click', () => {
     const currentMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     const nextMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1);
     if (nextMonth <= currentMonth) {
       calendarMonth = nextMonth;
-      renderCalendar();
+      void withProgress(renderCalendar).catch(error => showWarning(error.message));
     }
   });
   document.getElementById('close-workout-setup-notice')?.addEventListener('click', () => {
@@ -2002,7 +2107,7 @@ function initApp() {
   setupGoogleAuth();
 
   if (savedUser) {
-    requestDriveAccess('');
+    if (!window.FITFLOW_CATALOG_PREVIEW && !restoreDriveSession(savedUser)) requestDriveAccess();
     offerWorkoutResume();
   }
 
@@ -2010,9 +2115,11 @@ function initApp() {
     clearUser();
     clearWorkoutState();
     directoryInput.value = '';
+    catalogPrefixInput.value = '';
     trainingFilePrefixInput.value = '';
     localStorage.removeItem(DIRECTORY_KEY);
     localStorage.removeItem(DIRECTORY_STATUS_KEY);
+    localStorage.removeItem(CATALOG_PREFIX_KEY);
     localStorage.removeItem(TRAINING_PREFIX_KEY);
     localStorage.removeItem(TRAINING_FILE_KEY);
     if (google && google.accounts && google.accounts.id) {

@@ -1,12 +1,33 @@
 (async()=>{
  const checks=[];const check=(name,ok)=>{if(!ok)throw new Error(name);checks.push(name);};
  check('Demo opens original selection without Google',!appScreen.classList.contains('hidden')&&!quizPanel.classList.contains('hidden'));
+ const warning=document.getElementById('action-warning');
+ showWarning('Prova');
+ check('Warning requires acknowledgement',warning.open && warning.querySelector('p').textContent==='Prova');
+ warning.querySelector('button').click();
+ check('Acknowledgement closes warning',!warning.open);
+ const progress=document.getElementById('action-progress');
+ const temporaryForm=document.createElement('form');
+ let requests=0, release;
+ submitAction(temporaryForm,()=>{requests++;return new Promise(resolve=>release=resolve);});
+ temporaryForm.dispatchEvent(new Event('submit'));
+ temporaryForm.dispatchEvent(new Event('submit'));
+ check('Only one submission while waiting',requests===1 && progress.open);
+ release();
+ await new Promise(resolve=>setTimeout(resolve,0));
+ check('Progress closes on completion',!progress.open);
  const savedStorage=JSON.stringify({...localStorage});
  const form=document.getElementById('trainer-form');
  for(const mode of ['propio','auto-generat','pim-pam']){
   document.querySelector(`input[name="mode"][value="${mode}"]`).checked=true;toggleModeFields();
   if(mode==='auto-generat')await refreshMonthlyEntry();
-  if(mode==='auto-generat'){form.elements.daysFullbody.value='1';form.dispatchEvent(new Event('input'));}
+  if(mode==='auto-generat'){
+   const field=form.elements.daysCardio;
+   field.focus();
+   check('Zero clears on focus',field.value==='');
+   field.blur();
+   check('Empty day count returns to zero',field.value==='0');
+   form.elements.daysFullbody.value='1';form.dispatchEvent(new Event('input'));}
   form.querySelector('button[type="submit"]').click();
   for(let i=0;i<50&&workoutScreen.classList.contains('hidden');i++)await new Promise(r=>setTimeout(r,10));
   check(mode+' generates exercises without OAuth',!workoutScreen.classList.contains('hidden')&&workoutExercises.length>0);

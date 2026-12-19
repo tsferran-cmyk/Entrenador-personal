@@ -90,6 +90,11 @@
               />
             </label>
 
+            <label>
+              Prefix del fitxer de catàleg
+              <input id="catalog-file-prefix" type="text" placeholder="Catàleg exercicis" autocomplete="off" />
+            </label>
+
             <label class="checkbox-row">
               <input id="remember-directory" type="checkbox" checked />
               <span>Recordar aquest directori al navegador</span>
@@ -451,5 +456,13 @@
     <script src="catalog.js" defer></script>
     <script src="monthly-hub.js" defer></script>
     <script src="script.js" defer></script>
+  <dialog id="action-warning" class="exercise-dialog" aria-labelledby="warning-title" aria-describedby="warning-text">
+      <h2 id="warning-title">Avís</h2>
+      <p id="warning-text"></p>
+      <button type="button" class="button primary full" autofocus>Entesos</button>
+    </dialog>
+    <dialog id="action-progress" class="exercise-dialog" aria-label="Treballant">
+      <div role="status">Un moment, si us plau…</div>
+    </dialog>
   </body>
 </html>

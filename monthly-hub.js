@@ -129,7 +129,11 @@ function syncMonthlyEntryUi() {
   document.getElementById('monthly-retry-button').classList.toggle('hidden', monthlyEntry.status !== 'error');
 }
 
-async function refreshMonthlyEntry() {
+function refreshMonthlyEntry() {
+  return withProgress(checkMonthlyEntry);
+}
+
+async function checkMonthlyEntry() {
   const request = ++monthlyEntryRequest, month = trainingCalendar().key;
   monthlyEntry = { status: 'loading', month, file: null, plan: null };
   updateWorkoutAllocationFields();
@@ -139,6 +143,7 @@ async function refreshMonthlyEntry() {
     monthlyEntry = plan ? { status: 'ready', month, file: plan.file, plan } : { status: 'absent', month, file: null, plan: null };
   } catch (error) {
     if (request !== monthlyEntryRequest) return;
+    showWarning('No s’ha pogut comprovar el pla mensual. ' + error.message);
     monthlyEntry = { status: 'error', month, file: null, plan: null, error: `No s’ha pogut comprovar el pla mensual. ${error.message}` };
   }
   updateWorkoutAllocationFields();
@@ -180,7 +185,7 @@ async function openMonthlyReview(day = '') {
       button.addEventListener('click', () => showMonthlyRoutineDetail(routine.day)); list.append(button);
     });
     if (day && plan.routines.some(routine => routine.day === day)) showMonthlyRoutineDetail(day);
-  } catch (error) { status.textContent = error.message; document.getElementById('monthly-routine-list').replaceChildren(); document.getElementById('monthly-routine-detail').replaceChildren(); }
+  } catch (error) { showWarning(error.message); status.textContent = error.message; document.getElementById('monthly-routine-list').replaceChildren(); document.getElementById('monthly-routine-detail').replaceChildren(); }
 }
 
 function showMonthlyRoutineDetail(day) {
@@ -195,7 +200,7 @@ function showMonthlyRoutineDetail(day) {
     const description = getColumnValue(exercise.record, ['Descripció', 'Instruccions']);
     if (description) card.append(monthlyElement('p', description));
     const button = monthlyElement('button', 'Canviar exercici', 'button ghost'); button.type = 'button';
-    button.addEventListener('click', () => openMonthlyExerciseEditor(day, index)); card.append(button); detail.append(card);
+    button.addEventListener('click', () => withProgress(() => openMonthlyExerciseEditor(day, index))); card.append(button); detail.append(card);
   });
 }
 
@@ -218,7 +223,7 @@ async function openMonthlyExerciseEditor(day, index) {
     candidates.forEach(candidate => select.add(new Option(`${candidate['Nom CA']} · ${candidate['Material requerit']}`, candidate.ID)));
     document.getElementById('monthly-exercise-error').textContent = '';
     updateMonthlyExerciseDescription(); document.getElementById('monthly-exercise-dialog').showModal();
-  } catch (error) { status.textContent = error.message; }
+  } catch (error) { showWarning(error.message); status.textContent = error.message; }
 }
 
 function updateMonthlyExerciseDescription() {
@@ -261,18 +266,18 @@ async function recordMonthlySessionCompletion() {
 }
 
 function setupMonthlyHub() {
-  document.getElementById('monthly-train-button')?.addEventListener('click', trainSavedMonthlyPlan);
-  document.getElementById('monthly-review-button')?.addEventListener('click', () => openMonthlyReview());
+  document.getElementById('monthly-train-button')?.addEventListener('click', () => withProgress(trainSavedMonthlyPlan));
+  document.getElementById('monthly-review-button')?.addEventListener('click', () => withProgress(() => openMonthlyReview()));
   document.getElementById('monthly-retry-button')?.addEventListener('click', refreshMonthlyEntry);
   document.getElementById('monthly-review-back')?.addEventListener('click', () => {
     document.getElementById('monthly-review-panel').classList.add('hidden'); quizPanel.classList.remove('hidden'); void refreshMonthlyEntry();
   });
   document.getElementById('monthly-exercise-cancel')?.addEventListener('click', () => document.getElementById('monthly-exercise-dialog').close());
   document.getElementById('monthly-exercise-choice')?.addEventListener('change', updateMonthlyExerciseDescription);
-  document.getElementById('monthly-exercise-form')?.addEventListener('submit', async event => {
+  submitAction(document.getElementById('monthly-exercise-form'), async event => {
     event.preventDefault(); const button = document.getElementById('monthly-exercise-save'); button.disabled = true;
     try { await replaceSavedMonthlyExercise(monthlyEdit, document.getElementById('monthly-exercise-choice').value); document.getElementById('monthly-exercise-dialog').close(); await openMonthlyReview(monthlyReviewDay); }
-    catch (error) { document.getElementById('monthly-exercise-error').textContent = `No s’ha desat el canvi. ${error.message}`; }
+    catch (error) { showWarning('No s’ha desat el canvi. ' + error.message); document.getElementById('monthly-exercise-error').textContent = `No s’ha desat el canvi. ${error.message}`; }
     finally { button.disabled = false; }
   });
 }
