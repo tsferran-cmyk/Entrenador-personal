@@ -112,7 +112,7 @@ async function nextSavedMonthlyDay(availableDays) {
   if (!plan) throw new Error('No hi ha cap pla del mes actual.');
   const usage = await readMonthlyPlanUsage(plan);
   const days = [...availableDays].sort((a, b) => Number(a) - Number(b));
-  return nextRoutineDay(days, usage.lastDay);
+  return nextRoutineDay(days, usage.counts);
 }
 
 function monthlyEntryOwnsForm() {
@@ -133,7 +133,7 @@ function syncMonthlyEntryUi() {
   document.getElementById('monthly-plan-status').textContent = monthlyEntry.status === 'loading' ? 'Comprovant si ja tens un pla aquest mes…' : ready
     ? `Pla de ${monthlyEntry.month} · ${monthlyEntry.plan.routines.length} ${monthlyEntry.plan.routines.length === 1 ? 'entrenament' : 'entrenaments'}` : monthlyEntry.error || '';
   document.getElementById('monthly-train-button').textContent = monthlyEntry.nextDay ? 'Entrenar · Rutina ' + monthlyEntry.nextDay : 'Entrenar';
-  ['monthly-train-button', 'monthly-review-button', 'monthly-delete-button'].forEach(id => {
+  ['monthly-train-button', 'monthly-choose-button', 'monthly-review-button', 'monthly-delete-button'].forEach(id => {
     document.getElementById(id).classList.toggle('hidden', !ready);
     document.getElementById(id).disabled = !ready;
   });
@@ -153,7 +153,7 @@ async function checkMonthlyEntry(files) {
     const current = files?.find(file => file.name === getCurrentMonthAutoFileName());
     const plan = files && !current ? null : await loadSavedMonthlyPlan(current);
     const usage = plan ? await readMonthlyPlanUsage(plan, files) : null;
-    const nextDay = plan ? nextRoutineDay(plan.routines.map(routine => routine.day), usage.lastDay) : '';
+    const nextDay = plan ? nextRoutineDay(plan.routines.map(routine => routine.day), usage.counts) : '';
     if (request !== monthlyEntryRequest || month !== trainingCalendar().key) return;
     monthlyEntry = plan ? { status: 'ready', nextDay, month, file: plan.file, plan } : { status: 'absent', month, file: null, plan: null };
   } catch (error) {
@@ -164,12 +164,40 @@ async function checkMonthlyEntry(files) {
   updateWorkoutAllocationFields();
 }
 
-async function trainSavedMonthlyPlan() {
+async function chooseRoutine() {
+  const plan = await loadSavedMonthlyPlan();
+  if (!plan) throw new Error('No hi ha cap pla per al mes actual.');
+  const { counts } = await readMonthlyPlanUsage(plan);
+  const next = nextRoutineDay(plan.routines.map(r => r.day), counts);
+  const picker = document.getElementById('routine-picker');
+  const list = document.getElementById('routine-options');
+  list.replaceChildren();
+  for (const routine of plan.routines) {
+    const count = counts.get(routine.day) || 0;
+    const button = monthlyElement('button', '', 'button ghost routine-choice');
+    button.type = 'button';
+    button.append(monthlyElement('strong', 'Entrenament ' + routine.day + (routine.day === next ? ' · Et toca' : '')),
+      monthlyElement('span', [trainingMap[routine.type]?.label || routine.type, ...routine.focus.map(zone => focusMap[zone] || zone),
+        routine.duration ? routine.duration + ' min' : '', count + (count === 1 ? ' vegada' : ' vegades')].filter(Boolean).join(' · ')));
+    button.onclick = () => {
+      picker.close();
+      void withProgress(() => trainSavedMonthlyPlan(routine.day, plan.file.id));
+    };
+    list.append(button);
+  }
+  picker.showModal();
+}
+
+async function trainSavedMonthlyPlan(day = '', expectedFile = '') {
   const button = document.getElementById('monthly-train-button'); button.disabled = true;
   try {
     const plan = await loadSavedMonthlyPlan();
     if (!plan) throw new Error('No hi ha cap pla per al mes actual.');
     const data = new FormData(); data.set('mode', 'auto-generat'); data.set('monthlyExistingOnly', '1'); data.set('monthlyPlanId', plan.file.id);
+    if (day) {
+      if (expectedFile !== plan.file.id || !plan.routines.some(r => r.day === day)) throw new Error('El pla ha canviat. Torna a triar la rutina.');
+      data.set('chosenDay', day);
+    }
     if (plan.spec?.duration) data.set('duration', plan.spec.duration);
     await startWorkout(data);
   } catch (error) { showWorkoutFormError(error.message); }
@@ -191,7 +219,7 @@ async function openMonthlyReview(day = '') {
     monthlyEntry = { status: 'ready', month: plan.month, file: plan.file, plan };
     const list = document.getElementById('monthly-routine-list'); list.replaceChildren();
     document.getElementById('monthly-routine-detail').replaceChildren();
-    const nextDay = nextRoutineDay(plan.routines.map(routine => routine.day), usage.lastDay);
+    const nextDay = nextRoutineDay(plan.routines.map(routine => routine.day), usage.counts);
     status.textContent = `Mes ${plan.month} · Et toca l’entrenament ${nextDay}. Tria una rutina per veure els exercicis.`;
     plan.routines.forEach(routine => {
       const button = monthlyElement('button', '', 'button ghost monthly-routine-card'); button.type = 'button';
@@ -219,7 +247,8 @@ function showMonthlyRoutineDetail(day) {
   routine.exercises.forEach((exercise, index) => {
     const card = monthlyElement('article', '', 'panel');
     card.append(monthlyElement('strong', `${index + 1}. ${exercise.name}`));
-    card.append(monthlyElement('p', [focusMap[exercise.assignedRegion], getColumnValue(exercise.record, ['Material']), `${exercise.totalSeries} sèries`].filter(Boolean).join(' · ')));
+    card.append(monthlyElement('p', [focusMap[exercise.assignedRegion], getColumnValue(exercise.record, ['Material']), `${exercise.totalSeries} ${exercise.totalSeries === 1 ? 'sèrie' : 'sèries'}`].filter(Boolean).join(' · ')));
+    card.append(muscleMap(exercise));
     const description = getColumnValue(exercise.record, ['Descripció', 'Instruccions']);
     if (description) card.append(monthlyElement('p', description));
     const button = monthlyElement('button', 'Canviar exercici', 'button ghost'); button.type = 'button';
@@ -230,8 +259,8 @@ function showMonthlyRoutineDetail(day) {
 function monthlyExerciseCandidates(plan, routine, exercise, catalog) {
   const focus = exercise.assignedRegion ? [exercise.assignedRegion] : routine.focus;
   const criteria = { trainingType: routine.type, focus, hasEquipment: plan.spec?.hasEquipment ?? true, painZones: plan.spec?.painZones || [] };
-  return catalog.filter(candidate => isCatalogAvailable(candidate) && !routine.exercises.some(item => item.id === candidate.ID)
-    && exerciseMatchesCriteria(candidate, criteria) && (!exercise.assignedRegion || strengthExerciseRegion(candidate) === exercise.assignedRegion));
+  return preferenceOrder(catalog.filter(candidate => canSuggest(candidate) && !routine.exercises.some(item => item.id === candidate.ID)
+    && exerciseMatchesCriteria(candidate, criteria) && (!exercise.assignedRegion || strengthExerciseRegion(candidate) === exercise.assignedRegion)));
 }
 
 async function openMonthlyExerciseEditor(day, index) {
@@ -283,8 +312,8 @@ async function replaceSavedMonthlyExercise(edit, replacementId) {
   if (pending?.mode === 'auto-generat' && pending.planMonth === plan.month) clearWorkoutState();
 }
 
-function nextRoutineDay(days, lastDay) {
-  return days[(days.indexOf(lastDay) + 1) % days.length];
+function nextRoutineDay(days, counts) {
+  return [...days].sort((a,b) => (counts.get(a) || 0) - (counts.get(b) || 0) || Number(a) - Number(b))[0];
 }
 
 async function generateMonthlyPlan(data) {
@@ -339,6 +368,7 @@ async function deleteMonthlyPlan() {
 function checkMonthChange() {
   if ((!window.FITFLOW_CATALOG_PREVIEW && !accessToken) || !monthlyEntry.month || monthlyEntry.month === trainingCalendar().key) return;
   loadedMonthlySpec = null;
+  document.getElementById('routine-picker').close();
   document.getElementById('monthly-exercise-dialog').close();
   document.getElementById('monthly-review-panel').classList.add('hidden');
   if (workoutScreen.classList.contains('hidden') && !directorySettingsOpen) quizPanel.classList.remove('hidden');
@@ -350,6 +380,8 @@ function setupMonthlyHub() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkMonthChange(); });
   document.getElementById('monthly-delete-button').addEventListener('click', () =>
     withProgress(deleteMonthlyPlan).catch(error => showWarning(error.message)));
+  document.getElementById('monthly-choose-button').onclick = () => withProgress(chooseRoutine).catch(error => showWarning(error.message));
+  document.getElementById('cancel-picker').onclick = () => document.getElementById('routine-picker').close();
   document.getElementById('monthly-train-button')?.addEventListener('click', () => withProgress(trainSavedMonthlyPlan));
   document.getElementById('monthly-review-button')?.addEventListener('click', () => withProgress(() => openMonthlyReview()));
   document.getElementById('monthly-retry-button')?.addEventListener('click', refreshMonthlyEntry);

@@ -1,5 +1,22 @@
 # Entrenador personal + Google Sheets
 
+## Mapa muscular i preferències
+
+La sessió i la revisió del pla mostren les zones indicades al catàleg o al
+pla. El vermell identifica la zona principal i el groc, les secundàries
+indicades explícitament. Si no es reconeix cap regió, es mostra el text
+disponible.
+
+Toca el cor, tria **M’agrada** o **No m’agrada** i prem **Desar**.
+Torna a tocar el mateix cor per deixar la valoració en **Indiferent**.
+El vot es desa al catàleg per ID, a la columna **Preferència**, independent
+de l’estat **Actiu** i del log de la sessió. A la demo només dura mentre
+la pàgina està oberta.
+
+Les propostes noves prioritzen els favorits i intercalen exercicis neutres
+quan hi ha prou candidats compatibles. Els exercicis amb el cor trencat
+queden fora de les propostes noves. Els vots no reescriuen els plans desats.
+
 ## Sortir d’una sessió
 
 Les sèries confirmades es mantenen com a esborrany local fins que acabes
@@ -27,8 +44,12 @@ propi que es desa també a la columna `ID del pla` del log. Així, la rotació
 i els recomptes del nou pla comencen de zero. Els plans antics sense
 identificador continuen llegint les files sense identificador.
 
-Entrenar obre la rutina següent a l'última sessió acabada i torna a la primera
-quan s'ha completat el cicle. Revisar mostra exercicis, modalitat, durada i
+**Entrenar** recomana la rutina amb menys sessions completades. En cas
+d’empat, tria el número més baix. **Triar entrenament** permet obrir
+qualsevol altra rutina del pla. Si fas la 1 i després la 3, et proposarà
+la 2 i, quan l’acabis, tornarà a la 1.
+
+Revisar mostra exercicis, modalitat, durada i
 sessions acabades aquest mes. En obrir una rutina es poden escollir i desar
 alternatives abans d'entrenar, conservant modalitat, material, zones i alternança.
 Els pesos i les repeticions del substitut provenen del seu propi registre.

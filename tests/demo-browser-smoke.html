@@ -9,6 +9,8 @@
  form.elements.mode.value='auto-generat';w.toggleModeFields();await w.refreshMonthlyEntry();
  Object.entries({generatedWorkoutCount:'2',daysForca:'1',daysMobilitat:'1',daysCardio:'0',daysSuperior:'0',daysInferior:'0',daysCore:'0',daysFullbody:'0',daysSuperiorInferior:'1',duration:'15',hasEquipment:'si'}).forEach(([key,value])=>form.elements[key].value=value);
  form.dispatchEvent(new w.Event('input'));form.querySelector('button[type="submit"]').click();
+ await wait(()=>!d.getElementById('monthly-train-button').classList.contains('hidden'));
+ d.getElementById('monthly-train-button').click();
  await wait(()=>!d.getElementById('workout-screen').classList.contains('hidden'));
  w.finishWorkout(false);await wait(()=>!d.getElementById('monthly-review-button').classList.contains('hidden'));
  d.getElementById('monthly-review-button').click();await wait(()=>d.querySelectorAll('.monthly-routine-card').length===2);

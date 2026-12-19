@@ -31,6 +31,12 @@ readMonthlyPlanUsage=async plan=>{
 };
 
 editExerciseWorkbook=async(file,edit)=>{
+ if(file.id===demoCatalogFile.id){
+  const rows=window.CATALOG_PREVIEW_ROWS;
+  for(const change of edit(rows))rows[change.row][change.column]=change.value;
+  demoCatalog.splice(0,demoCatalog.length,...parseExerciseCatalog(rows.map(row=>[...row])));
+  return;
+ }
  if(!demoPlans.has(file.id))throw new Error('Pla de demostració desconegut');
  const rows=demoPlans.get(file.id).map(row=>[...row]);
  edit(rows).forEach(change=>rows[change.row][change.column]=change.value);

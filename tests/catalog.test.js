@@ -27,6 +27,34 @@
  check('Duplicate IDs rejected',invalid);
  check('New catalogue fields and body region', a['Material requerit'] === 'Sense material' && a['Zona corporal'] === 'superior' && a.Link === base['Vídeo / enllaç'] && a['Instruccions CA'] === 'Prova');
  check('All three activity states', isCatalogAvailable(a) && isCatalogAvailable({...a, Actiu:' SÍ '}) && !isCatalogAvailable({...a, Actiu:'no'}));
+ const votes=[['ID','Actiu'],['A','sí'],['B','potser']];
+ for(const change of preferenceChanges(votes,'B','dislike'))votes[change.row][change.column]=change.value;
+ check('Added preference preserves Actiu and other rows',votes[0][2]==='Preferència'&&votes[1].length===2&&votes[2][1]==='potser'&&votes[2][2]==='No m’agrada');
+ check('Preference column is reused',preferenceChanges(votes,'B','')[0].column===2 && preferenceChanges(votes,'B','').length===1);
+ const ranked=preferenceOrder(['','like','dislike','like','like','like'].map((vote,i)=>({ID:String(i),'Preferència':vote==='like'?'M’agrada':vote?'No m’agrada':''})));
+ check('Favourites leave room for unrated exercises and exclude dislikes',ranked.map(e=>e.ID).join()==='1,3,0,4,5');
+ const savedFetch=window.fetch, savedXlsx=window.XLSX, token=accessToken, upload=uploadSpreadsheet;
+ const requests=[];
+ const workbook={SheetNames:['Catàleg'],Sheets:{'Catàleg':{'!ref':'A1:B3',B3:{v:'potser'}}}};
+ window.XLSX={read:()=>workbook,write:book=>book,utils:{
+  sheet_to_json:()=>[['ID','Actiu'],['A','sí'],['B','potser']],
+  encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1),
+  decode_range:()=>({e:{r:2,c:1}}),encode_range:range=>'A1:'+XLSX.utils.encode_cell(range.e)
+ }};
+ accessToken='fixture';
+ window.fetch=async(url,opts)=>{
+  if(opts.body)requests.push(JSON.parse(opts.body));
+  return {ok:true,arrayBuffer:async()=>new ArrayBuffer(0),json:async()=>({sheets:[{properties:{title:'Catàleg',sheetId:1,gridProperties:{columnCount:2}}}]})};
+ };
+ await editExerciseWorkbook({id:'example',mimeType:'application/vnd.google-apps.spreadsheet'},rows=>preferenceChanges(rows,'B','like'));
+ check('Narrow Sheets grid grows by exactly one column',requests[0].requests[0].appendDimension.length===1);
+ check('Sheets vote writes header and matching ID only',requests[1].data.map(c=>c.range).join()==="'Catàleg'!C1,'Catàleg'!C3"&&requests[1].data[1].values[0][0]==='M’agrada');
+ uploadSpreadsheet=async(name,book,id)=>{
+  const sheet=book.Sheets['Catàleg'];
+  check('Excel expands used range without changing activity',id==='fixture' && sheet['!ref']==='A1:C3'&&sheet.C3.v==='No m’agrada'&&sheet.B3.v==='potser');
+ };
+ await editExerciseWorkbook({id:'fixture',name:'cat.xlsx'},rows=>preferenceChanges(rows,'B','dislike'));
+ window.fetch=savedFetch;window.XLSX=savedXlsx;accessToken=token;uploadSpreadsheet=upload;
  const criteria = { trainingType:'forca', focus:['superior'], painZones:[], hasEquipment:false };
  check('New schema filtering without equipment', exerciseMatchesCriteria(a, criteria));
  const b = normalizeCatalogExercise({...base, ID:'b', 'Nom CA':'Alternativa', Actiu:'sí'});

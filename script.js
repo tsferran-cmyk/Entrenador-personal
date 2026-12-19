@@ -85,7 +85,7 @@ const focusMap = {
   superior: 'part superior',
   core: 'core',
   inferior: 'part inferior',
-  fullbody: 'full body',
+  fullbody: 'cos sencer',
   recuperacio: 'recuperació i mobilitat'
 };
 
@@ -368,7 +368,7 @@ function* exerciseCombinations(items, count, start = 0, chosen = []) {
 
 function chooseAlternatingExercises(pool, duration, focus, used = new Set()) {
   const zones = [...new Set(focus)];
-  const buckets = zones.map(zone => pool.filter(exercise => strengthExerciseRegion(exercise) === zone));
+  const buckets = zones.map(zone => preferenceOrder(pool.filter(exercise => strengthExerciseRegion(exercise) === zone)));
   const missing = zones.filter((zone, index) => !buckets[index].length);
   if (missing.length) throw new Error(`Falten exercicis de força de ${missing.map(zone => focusMap[zone]).join(' i ')} amb els filtres indicats. No es poden alternar les zones.`);
   const requested = getWorkoutExerciseDistribution(duration).reduce((sum, phase) => sum + phase.count, 0);
@@ -401,7 +401,7 @@ function monthlyPlanRows(catalog, spec, repetitions) {
   const rows = [], used = new Set();
   spec.routines.forEach((routine, index) => {
     const criteria = { ...routine, hasEquipment: spec.hasEquipment, painZones: spec.painZones };
-    const pool = catalog.filter(exercise => isCatalogAvailable(exercise) && exerciseMatchesCriteria(exercise, criteria));
+    const pool = preferenceOrder(catalog.filter(exercise => canSuggest(exercise) && exerciseMatchesCriteria(exercise, criteria)));
     if (!pool.length) throw new Error(`No hi ha exercicis per al dia ${index + 1}: ${trainingMap[routine.trainingType].label}${routine.focus.length ? ` (${routine.focus.map(zone => focusMap[zone]).join(' + ')})` : ''}, amb els filtres indicats.`);
     let selected = isAlternatingStrength(criteria) ? chooseAlternatingExercises(pool, spec.duration, routine.focus, used) : chooseWorkoutExercises(pool, spec.duration, false);
     const signature = items => routineExerciseSignature(items, routine.trainingType);
@@ -424,7 +424,7 @@ function monthlyPlanRows(catalog, spec, repetitions) {
     used.add(signature(selected));
     selected.forEach(({ exercise, phase, assignedRegion }) => {
       const mapped = applyCurrentRepetition({ id: exercise.ID, nameCa: exercise['Nom CA'] }, repetitions.rows, repetitions.headers);
-      rows.push([index + 1, `${phase} - ${trainingMap[routine.trainingType].label}`, exercise['Nom CA'], mapped.totalSeries || 1, mapped.reps || '', mapped.weight || '', exercise['Material requerit'], exercise['Material opcional'] || '', exercise['Instruccions CA'], exercise.Link, exercise.ID, inferCatalogRegion(catalogGroups(exercise, routine.trainingType)), catalogGroups(exercise, routine.trainingType), '', phase, exercise.Modalitat, exercise['Grups musculars'], exercise['Grups articulars'], routine.trainingType, routine.focus.join(';'), spec.month, JSON.stringify(spec), assignedRegion || '']);
+      rows.push([index + 1, `${phase} - ${trainingMap[routine.trainingType].label}`, exercise['Nom CA'], mapped.totalSeries || 1, mapped.reps || '', mapped.weight || '', exercise['Material requerit'], exercise['Material opcional'] || '', exercise['Instruccions CA'], exercise.Link, exercise.ID, inferCatalogRegion(catalogGroups(exercise, routine.trainingType)), catalogGroups(exercise, routine.trainingType), exercise['Zones secundàries'] || '', phase, exercise.Modalitat, exercise['Grups musculars'], exercise['Grups articulars'], routine.trainingType, routine.focus.join(';'), spec.month, JSON.stringify(spec), assignedRegion || '']);
     });
   });
   return [headers, ...rows];
@@ -789,7 +789,7 @@ async function createWorkoutExercises(formData) {
           type: getColumnValue(exercise, ['Tipus', 'Modalitat', 'Type']) || 'Entrenament propi',
           videoUrl: getColumnValue(exercise, ['Vídeo / enllaç', 'Link', 'Enllaç vídeo', 'Enllaç video', 'Vídeo', 'Video', 'Video URL']),
           nameCa: getColumnValue(exercise, ['Exercici', 'Nom CA', 'Nom de l’exercici', 'Nom de l\'exercici', 'Nom exercici', 'Exercici CA', 'Nom', 'Exercise']) || `Exercici ${index + 1}`,
-          nameEn: getColumnValue(exercise, ['Nom EN', 'Name', 'English name']) || 'Exercise from training file',
+          nameEn: getColumnValue(exercise, ['Nom EN', 'Name', 'English name']) || '',
           sets: getColumnValue(exercise, ['Sèries', 'Series', 'Sets']),
           totalSeries: parseSeriesCount(getColumnValue(exercise, ['Sèries', 'Series', 'Sets'])),
           reps: getColumnValue(exercise, ['Repeticions', 'Reps', 'Repetitions']),
@@ -800,6 +800,9 @@ async function createWorkoutExercises(formData) {
           label: getColumnValue(exercise, ['Exercici', 'Nom CA', 'Nom de l’exercici', 'Nom de l\'exercici', 'Nom exercici', 'Nom', 'Exercise']) || `Exercici ${index + 1}`,
           id: getColumnValue(exercise, ['ID', 'Exercise ID', 'Exercici ID']),
           bodyRegion: getColumnValue(exercise, ['Zona corporal', 'Segment corporal']),
+          muscles: getColumnValue(exercise, ['Grups musculars']),
+          primaryZones: getColumnValue(exercise, ['Zones principals', 'Grups articulars']),
+          secondaryZones: getColumnValue(exercise, ['Zones secundàries']),
           zones: `${getColumnValue(exercise, ['Zones principals'])};${getColumnValue(exercise, ['Zones secundàries'])}`,
           modality: getColumnValue(exercise, ['Modalitat']),
           assignedModality: getColumnValue(exercise, ['Modalitat assignada']),
@@ -811,7 +814,15 @@ async function createWorkoutExercises(formData) {
         }));
       if (!exercises.length) throw new Error('El fitxer d’entrenament no conté cap exercici vàlid.');
       if (mode === 'auto-generat') workoutCriteria.generationId = monthlyEntry.plan?.spec?.generationId || '';
-      const currentCatalog = mode === 'auto-generat' && findCatalogFile() ? await loadExerciseCatalog() : [];
+      let currentCatalog = [];
+      if (findCatalogFile()) {
+        try { currentCatalog = await loadExerciseCatalog(); }
+        catch (error) {
+          if (mode === 'auto-generat') throw error;
+          console.warn('Catàleg no disponible', error);
+        }
+      }
+      catalogExercises = currentCatalog;
       const rejectedIds = new Set(currentCatalog.filter((item) => !isCatalogAvailable(item)).map((item) => item.ID));
       const applicableExercises = mode === 'auto-generat'
         ? exercises.filter((exercise) => !rejectedIds.has(String(exercise.id)) && exercise.planMonth === trainingCalendar().key)
@@ -821,7 +832,9 @@ async function createWorkoutExercises(formData) {
       }
       const availableDays = [...new Set(applicableExercises.map(getExerciseDay).filter(Boolean))];
       if (availableDays.length) {
-        workoutDay = await chooseNextOwnTrainingDay(availableDays, mode);
+        const chosen = mode === 'auto-generat' && formData.get('chosenDay');
+        if (chosen && !availableDays.includes(chosen)) throw new Error('La rutina triada no té exercicis disponibles.');
+        workoutDay = chosen || await chooseNextOwnTrainingDay(availableDays, mode);
         const selectedExercises = applicableExercises.filter((exercise) => getExerciseDay(exercise) === workoutDay);
         if (!selectedExercises.length) throw new Error(`No hi ha exercicis per al dia ${workoutDay}.`);
         const repetitions = await readCurrentRepetitions();
@@ -831,7 +844,7 @@ async function createWorkoutExercises(formData) {
       const repetitions = await readCurrentRepetitions();
       return applicableExercises.map((exercise) => applyCurrentRepetition(exercise, repetitions.rows, repetitions.headers));
     } catch (error) {
-      workoutSetupMessage = `No s’ha pogut obrir l’entrenament propi. ${error.message}`;
+      workoutSetupMessage = `No s’ha pogut obrir l’entrenament. ${error.message}`;
       return [];
     }
   }
@@ -844,7 +857,7 @@ async function createWorkoutExercises(formData) {
     }
 
     const rows = await readSpreadsheetRows(catalogFile);
-    const exercises = parseExerciseCatalog(rows).filter(isCatalogAvailable);
+    const exercises = parseExerciseCatalog(rows).filter(canSuggest);
     catalogExercises = exercises;
     updateCatalogZones(exercises);
     const trainingType = formData.get('trainingType') || 'forca';
@@ -873,6 +886,8 @@ async function createWorkoutExercises(formData) {
       label: exercise['Nom CA'] || `Exercici ${index + 1}`,
       id: exercise.ID || '',
       source: 'catalog',
+      muscles: exercise['Grups musculars'],
+      secondaryZones: exercise['Zones secundàries'],
       zones: catalogGroups(exercise, workoutCriteria?.trainingType)
     }));
     const repetitions = await readCurrentRepetitions();
@@ -884,24 +899,17 @@ async function createWorkoutExercises(formData) {
   }
 }
 
-function isFavoriteExercise(exercise) {
-  const value = exercise['Agrada molt'] || exercise['Agrada molt?'] || exercise['Preferit'];
-  return ['sí', 'si', 'true', '1', 'molt'].includes(String(value).trim().toLocaleLowerCase());
-}
-
 function chooseDailyExercises(exercises, count, rotate = true) {
   const state = !rotate ? { sessions: 0, recent: [] } : JSON.parse(localStorage.getItem('fitflow-proposal-state') || '{"sessions":0,"recent":[]}');
   const recentIds = new Set(state.recent || []);
   const repeatSession = state.sessions % 2 === 1;
   const ordered = [...exercises].sort((first, second) => {
-    const favoriteDifference = Number(isFavoriteExercise(second)) - Number(isFavoriteExercise(first));
-    if (favoriteDifference) return favoriteDifference;
     if (repeatSession) {
       return Number(recentIds.has(second.ID)) - Number(recentIds.has(first.ID));
     }
     return Number(recentIds.has(first.ID)) - Number(recentIds.has(second.ID));
   });
-  const selected = ordered.slice(0, count);
+  const selected = preferenceOrder(ordered).slice(0, count);
   if (rotate) localStorage.setItem('fitflow-proposal-state', JSON.stringify({
     sessions: state.sessions + 1,
     recent: selected.map((exercise) => exercise.ID).filter(Boolean)
@@ -975,7 +983,7 @@ function findReplacementExercise(currentExercise) {
   const currentZones = getZoneTokens(currentExercise.zones);
   const usage = getCatalogUsage();
   const candidates = catalogExercises.filter((exercise) => {
-    if (exercise.ID === currentId) return false;
+    if (!canSuggest(exercise) || exercise.ID === currentId) return false;
     if (currentExercise.assignedRegion && strengthExerciseRegion(exercise) !== currentExercise.assignedRegion) return false;
     const candidateZones = getZoneTokens(catalogGroups(exercise, workoutCriteria.trainingType));
     const sharesZone = !currentZones.length || currentZones.some((zone) => candidateZones.includes(zone));
@@ -989,7 +997,7 @@ function findReplacementExercise(currentExercise) {
       const secondZones = getZoneTokens(catalogGroups(second, workoutCriteria.trainingType));
       const firstMatch = currentZones.filter((zone) => firstZones.includes(zone)).length;
       const secondMatch = currentZones.filter((zone) => secondZones.includes(zone)).length;
-      return secondMatch - firstMatch || Number(usage[first.ID] || 0) - Number(usage[second.ID] || 0);
+      return secondMatch - firstMatch || Number(preferenceOf(second) === 'like') - Number(preferenceOf(first) === 'like') || Number(usage[first.ID] || 0) - Number(usage[second.ID] || 0);
     })[0] || null;
 }
 
@@ -1446,7 +1454,9 @@ function renderCurrentExercise() {
 
   document.getElementById('exercise-type').textContent = exercise.type;
   document.getElementById('exercise-name-ca').textContent = exercise.nameCa || 'Nom de l’exercici pendent';
-  document.getElementById('exercise-name-en').textContent = exercise.nameEn || 'Exercise name pending';
+  const english = document.getElementById('exercise-name-en');
+  english.textContent = exercise.nameEn || catalogMatch(exercise)?.['Nom EN'] || '';
+  english.classList.toggle('hidden', !english.textContent);
   const seriesButton = document.getElementById('exercise-sets');
   const seriesEditor = document.getElementById('exercise-series-editor');
   const totalSeries = getExerciseSeries(exercise);
@@ -1469,6 +1479,8 @@ function renderCurrentExercise() {
   document.getElementById('workout-progress-bar').style.width = `${(currentExerciseIndex / workoutExercises.length) * 100}%`;
   document.getElementById('replace-exercise-button').classList.toggle('hidden', exercise.source === 'propi');
 
+  renderVoteButton(exercise);
+  document.getElementById('active-muscles').replaceChildren(muscleMap(exercise));
   const video = document.getElementById('exercise-video');
   const videoSourceLabel = exercise.source === 'propi' ? 'fitxer d’entrenament propi' : 'catàleg';
   video.innerHTML = /^https?:\/\//i.test(exercise.videoUrl)
@@ -1988,6 +2000,7 @@ function submitAction(form, action) {
 
 function initApp() {
   setupMonthlyHub();
+  setupPreferenceDialog();
   const directoryForm = document.getElementById('directory-form');
   const trainerForm = document.getElementById('trainer-form');
 

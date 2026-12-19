@@ -25,6 +25,17 @@
  check('Saved plan offers Train and Review',!document.getElementById('monthly-train-button').classList.contains('hidden')&&!document.getElementById('monthly-review-button').classList.contains('hidden'));
  check('Existing plan hides generation form and button',proposedFields.classList.contains('hidden')&&form.querySelector('button[type="submit"]').classList.contains('hidden'));
  form.elements.generatedWorkoutCount.value='0';form.elements.daysForca.value='31';
+ const counts=new Map([['1',1],['2',0],['3',1]]);
+ check('Manual 3 after 1 leaves 2 next',nextRoutineDay(['3','1','2'],counts)==='2');
+ counts.set('2',1);
+ check('Equal counts prefer lowest numeric day',nextRoutineDay(['3','2','1'],counts)==='1');
+ check('Frequency takes priority over last session',nextRoutineDay(['1','2','3'],new Map([['1',3],['2',2],['3',1]]))==='3');
+ document.getElementById('monthly-choose-button').click();
+ await wait(()=>document.getElementById('routine-picker').open);
+ document.querySelectorAll('#routine-options button')[1].click();
+ await wait(()=>workoutActive);
+ check('Manual choice starts selected routine',workoutDay==='2'&&workoutExercises.every(e=>e.assignedModality==='mobilitat'));
+ finishWorkout(false);await wait(()=>monthlyEntry.status==='ready');
  const plansBefore=generations;await trainSavedMonthlyPlan();
  check('Training existing plan ignores invalid questionnaire',!workoutScreen.classList.contains('hidden')&&workoutExercises.length>0);
  check('Opening saved plan never regenerates or asks to overwrite',generations===plansBefore&&prompts===0&&JSON.stringify(stored.get(file.id))===originalRows);
@@ -58,6 +69,7 @@
  check('Summary shows exercise count, type, duration and monthly frequency',summary.includes('exercicis')&&summary.includes('Força')&&summary.includes('Mobilitat')&&summary.includes('15 min')&&summary.includes('Fet 1 vegada'));
  document.querySelector('.monthly-routine-card').click();
  check('Routine card reveals its complete exercise list',document.querySelectorAll('#monthly-routine-detail article').length===first.exercises.length);
+ check('Review shows muscle diagrams',document.querySelectorAll('#monthly-routine-detail svg').length>0);
  const exercise=monthlyEntry.plan.routines[0].exercises[0];
  const alternatives=monthlyExerciseCandidates(monthlyEntry.plan,monthlyEntry.plan.routines[0],exercise,catalog);
  check('Editor excludes exercises already in the same routine',alternatives.length>0&&alternatives.every(candidate=>!first.exercises.some(item=>item.id===candidate.ID)));

@@ -149,6 +149,7 @@
               <p id="monthly-plan-status" role="status" aria-live="polite"></p>
               <div class="option-grid two">
                 <button id="monthly-train-button" class="button primary" type="button">Entrenar</button>
+                <button id="monthly-choose-button" class="button ghost" type="button">Triar entrenament</button>
                 <button id="monthly-review-button" class="button ghost" type="button">Revisar entrenaments</button>
               </div>
               <button id="monthly-delete-button" class="button ghost hidden" type="button">Esborrar el pla del mes</button>
@@ -276,6 +277,27 @@
           </form>
         </section>
 
+        <dialog id="routine-picker" class="exercise-dialog" aria-labelledby="picker-title">
+          <h3 id="picker-title">Quin entrenament vols fer?</h3>
+          <div id="routine-options"></div>
+          <button type="button" class="button ghost full" id="cancel-picker">Cancel·lar</button>
+        </dialog>
+        <dialog id="preference-dialog" class="exercise-dialog" aria-labelledby="preference-title">
+          <form id="preference-form">
+            <h3 id="preference-title">T’agrada aquest exercici?</h3>
+            <p id="preference-name"></p>
+            <div class="option-grid two">
+              <button type="button" data-vote="like" aria-pressed="false"><span aria-hidden="true">❤️</span>M’agrada</button>
+              <button type="button" data-vote="dislike" aria-pressed="false"><span aria-hidden="true">💔</span>No m’agrada</button>
+            </div>
+            <p id="preference-state" role="status"></p>
+            <div class="option-grid two">
+              <button type="button" class="button ghost" id="cancel-preference">Cancel·lar</button>
+              <button type="submit" class="button primary">Desar</button>
+            </div>
+          </form>
+        </dialog>
+
         <section id="monthly-review-panel" class="panel hidden">
           <div class="directory-settings-header">
             <h3>Entrenaments del mes</h3>
@@ -323,7 +345,10 @@
           </div>
 
           <article class="exercise-card panel">
-            <p id="exercise-type" class="eyebrow">Tipus d'exercici</p>
+            <div class="exercise-tools">
+              <p id="exercise-type" class="eyebrow">Tipus d'exercici</p>
+              <button id="vote-button" type="button" class="icon-button" aria-label="Valorar exercici" title="Valorar exercici">♡</button>
+            </div>
             <div class="exercise-heading">
               <div>
                 <h4 id="exercise-name-ca">Nom de l'exercici</h4>
@@ -340,6 +365,7 @@
               <div><span>Repeticions</span><strong id="exercise-reps">-</strong></div>
               <div><span>Pes esperat</span><strong id="exercise-weight">-</strong></div>
             </div>
+            <div id="active-muscles"></div>
             <div class="exercise-info-grid">
               <div id="exercise-zone-info" class="hidden"><span>Zona d’aquest exercici</span><p id="exercise-zone"></p></div>
               <div><span>Material necessari</span><p id="exercise-equipment">Encara no especificat</p><p id="exercise-optional-equipment" class="optional-equipment hidden"></p></div>
@@ -455,6 +481,7 @@
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
     <script src="config.js" defer></script>
     <script src="catalog.js" defer></script>
+    <script src="muscles.js" defer></script>
     <script src="monthly-hub.js" defer></script>
     <script src="script.js" defer></script>
   <dialog id="action-warning" class="exercise-dialog" aria-labelledby="warning-title" aria-describedby="warning-text">

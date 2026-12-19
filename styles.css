@@ -240,7 +240,31 @@ h2, h3 {
 }
 #proposed-fields { display: grid; gap: 18px; }
 #monthly-routine-detail { scroll-margin-top: 12px; }
-.monthly-routine-card { display: grid; gap: 8px; text-align: left; }
+#monthly-plan-entry .option-grid { grid-template-columns: 1fr; }
+#routine-options { display: grid; margin: 14px 0; gap: 8px; }
+#routine-options span { font-size: .88rem; color: var(--muted); }
+.exercise-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.exercise-tools .eyebrow { margin: 0; }
+#vote-button { font-size: 1.55rem; flex-shrink: 0; color: #ff9396; width: 46px; height: 46px; }
+#preference-form [data-vote] {
+  display: grid; justify-items: center; gap: 8px; border: 1px solid var(--line);
+  background: transparent; padding: 14px 4px; color: var(--text); border-radius: 14px;
+}
+#preference-form [aria-pressed="true"] { border-color: #ff9396; background: #ff93961a; }
+#preference-form [data-vote] span { font-size: 2rem; }
+#preference-state { color: var(--muted); font-size: .9rem; }
+.muscle-map {
+  display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 14px;
+  background: #06121e; color: var(--muted); font-size: .87rem; line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.muscle-map svg { width: 46%; max-width: 154px; flex: none; fill: #405165; stroke: #081522; stroke-width: 1; }
+.muscle-map .outline { fill: #2a3848; stroke: #8193a3; stroke-width: .8; }
+.muscle-map .primary-zone { color: #ff8678; fill: #fb6859; }
+.muscle-map .secondary-zone { color: #ffcf61; fill: #ffcf61; }
+.muscle-map p { margin: 2px 0 6px; color: var(--text); }
+.muscle-map strong { font-size: .78rem; }
+.routine-choice, .monthly-routine-card { display: grid; gap: 8px; text-align: left; }
 .allocation-error { color: var(--danger); }
 #monthly-review-panel, #monthly-plan-entry { display: grid; gap: 16px; }
 #monthly-routine-detail article { display: grid; gap: 10px; }
@@ -807,10 +831,15 @@ select:focus {
     width: 100%;
   }
 
-  .workout-progress,
-  .exercise-stats {
-    grid-template-columns: repeat(2, 1fr);
+  .workout-progress, .exercise-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
+  .exercise-stats div { padding: 8px 5px; overflow-wrap: anywhere; }
+  .exercise-stats span { font-size: .72rem; }
+  .exercise-card.panel { padding: 12px; gap: 10px; }
+  .workout-progress { padding: 10px; }
+  .progress-metric strong { font-size: .78rem; }
 
   #app-screen { align-items: start; min-height: calc(100dvh - 24px); grid-template-columns: minmax(0, 1fr); }
   #mode-options .mode-prefix, .topbar .eyebrow { display: none; }
@@ -849,7 +878,7 @@ select:focus {
   #monthly-plan-entry { padding: 12px; gap: 10px; }
   #monthly-plan-entry .option-grid { grid-template-columns: 1fr; }
   #monthly-plan-entry button { min-height: 46px; }
-  .monthly-routine-card { white-space: normal; line-height: 1.45; }
+  .routine-choice, .monthly-routine-card { white-space: normal; line-height: 1.45; }
   #monthly-routine-detail article { overflow-wrap: anywhere; }
   .dialog-actions {
     flex-direction: column-reverse;

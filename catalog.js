@@ -6,6 +6,7 @@ function normalizeCatalogExercise(row) {
   const joints = value('Grups articulars');
   return {
     ...row,
+    'Preferència': value('Preferència'),
     ID: String(value('ID')).trim(),
     Actiu: value('Actiu') || 'sí',
     'Nom CA': value('Nom CA'),
@@ -43,6 +44,106 @@ function catalogGroups(exercise, trainingType) {
   if (trainingType === 'forca') return modality.includes('forca') ? muscles : '';
   if (trainingType === 'mobilitat') return modality.includes('mobilitat') ? joints : '';
   return [modality.includes('forca') ? muscles : '', modality.includes('mobilitat') ? joints : ''].filter(Boolean).join(';');
+}
+
+function preferenceOf(item) {
+  if (!item) return '';
+  const value = normalizeColumnName(item['Preferència']);
+  if (value === 'nomagrada') return 'dislike';
+  if (value === 'magrada') return 'like';
+  if (value === 'indiferent') return '';
+  const legacy = item['Agrada molt'] || item['Agrada molt?'] || item.Preferit;
+  return ['si', 'true', '1', 'molt'].includes(normalizeColumnName(legacy)) ? 'like' : '';
+}
+
+function canSuggest(item) {
+  return isCatalogAvailable(item) && preferenceOf(item) !== 'dislike';
+}
+
+// Reserve every third position for discovery, even with many favourites.
+function preferenceOrder(items) {
+  const liked = [], neutral = [];
+  for (const item of items) {
+    const vote = preferenceOf(item);
+    if (vote === 'like') liked.push(item);
+    else if (!vote) neutral.push(item);
+  }
+  // Among neutral entries, show the ones still awaiting a first vote first.
+  neutral.sort((a,b) => Number(!!a['Preferència']) - Number(!!b['Preferència']));
+  const ranked = [];
+  let i = 0, j = 0;
+  while (i < liked.length || j < neutral.length) {
+    const discover = j < neutral.length && (i === liked.length || ranked.length % 3 === 2);
+    ranked.push(discover ? neutral[j++] : liked[i++]);
+  }
+  return ranked;
+}
+
+function preferenceChanges(rows, id, vote) {
+  const headers = rows[0].map(normalizeColumnName);
+  const key = headers.indexOf('id');
+  const matches = rows.map((r,i) => i && String(r[key] ?? '').trim() === id ? i : -1).filter(i => i > 0);
+  if (!id || key < 0 || matches.length !== 1) throw new Error('No s’ha trobat un ID únic per a aquest exercici.');
+  let column = headers.indexOf('preferencia');
+  const changes = [];
+  if (column < 0) {
+    column = rows.reduce((width, row) => Math.max(width, row.length), 0);
+    changes.push({ row: 0, column, value: 'Preferència' });
+  }
+  changes.push({ row: matches[0], column, value: vote === 'like' ? 'M’agrada' : vote === 'dislike' ? 'No m’agrada' : 'Indiferent' });
+  return changes;
+}
+
+function catalogMatch(exercise, catalog = catalogExercises) {
+  if (exercise.id) return catalog.find(item => item.ID === String(exercise.id).trim());
+  const name = normalizeColumnName(exercise.nameCa);
+  const matches = catalog.filter(item => name && normalizeColumnName(item['Nom CA']) === name);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function renderVoteButton(exercise) {
+  const button = document.getElementById('vote-button');
+  const vote = preferenceOf(catalogMatch(exercise));
+  button.textContent = vote === 'like' ? '❤️' : vote === 'dislike' ? '💔' : '♡';
+  button.setAttribute('aria-label', 'Valorar exercici · ' + (vote === 'like' ? 'M’agrada' : vote === 'dislike' ? 'No m’agrada' : 'Sense preferència'));
+}
+
+function setupPreferenceDialog() {
+  const dialog = document.getElementById('preference-dialog');
+  const buttons = [...dialog.querySelectorAll('[data-vote]')];
+  let item, choice, file;
+  const render = () => {
+    buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.vote === choice)));
+    document.getElementById('preference-state').textContent = choice
+      ? 'Torna a tocar el cor seleccionat per treure el vot.' : 'Indiferent · Cap cor seleccionat';
+  };
+  buttons.forEach(button => button.onclick = () => {
+    choice = choice === button.dataset.vote ? '' : button.dataset.vote;
+    render();
+  });
+  document.getElementById('cancel-preference').onclick = () => dialog.close();
+  document.getElementById('vote-button').onclick = () => withProgress(async () => {
+    const current = workoutExercises[currentExerciseIndex];
+    file = findCatalogFile();
+    const catalog = await loadExerciseCatalog();
+    item = catalogMatch(current, catalog);
+    if (!item) throw new Error('No s’ha pogut identificar aquest exercici al catàleg. Comprova’n l’ID o el nom.');
+    catalogExercises = catalog;
+    choice = preferenceOf(item);
+    renderVoteButton(current);
+    document.getElementById('preference-name').textContent = item['Nom CA'];
+    render();
+    dialog.showModal();
+  }).catch(error => showWarning(error.message));
+  submitAction(document.getElementById('preference-form'), async () => {
+    if (choice !== preferenceOf(item)) {
+      if (findCatalogFile()?.id !== file.id) throw new Error('El catàleg ha canviat. Torna a obrir la valoració.');
+      await editExerciseWorkbook(file, rows => preferenceChanges(rows, item.ID, choice));
+      item['Preferència'] = choice === 'like' ? 'M’agrada' : choice === 'dislike' ? 'No m’agrada' : 'Indiferent';
+      renderVoteButton(workoutExercises[currentExerciseIndex]);
+    }
+    dialog.close();
+  });
 }
 
 function isCatalogAvailable(exercise) {
@@ -93,6 +194,23 @@ async function editExerciseWorkbook(file, edit) {
   const changes = edit(rows);
   if (!changes.length) return;
   if (native) {
+    // Imported workbooks may have exactly as many grid columns as headers.
+    if (changes.some(change => change.column >= rows[0].length)) {
+      const endpoint = 'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(file.id);
+      const headers = { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' };
+      const metadata = await fetch(endpoint + '?fields=sheets(properties(sheetId,title,gridProperties(columnCount)))', { headers });
+      if (!metadata.ok) throw new Error('No s’ha pogut comprovar la mida del catàleg.');
+      const tab = (await metadata.json()).sheets.find(s => s.properties.title === workbook.SheetNames[0])?.properties;
+      if (!tab?.gridProperties) throw new Error('No s’ha trobat el full del catàleg.');
+      const length = Math.max(...changes.map(change => change.column)) + 1 - tab.gridProperties.columnCount;
+      if (length > 0) {
+        const expanded = await fetch(endpoint + ':batchUpdate', {
+          method: 'POST', headers,
+          body: JSON.stringify({ requests: [{ appendDimension: { sheetId: tab.sheetId, dimension: 'COLUMNS', length } }] })
+        });
+        if (!expanded.ok) throw new Error('No s’ha pogut afegir la columna de preferències.');
+      }
+    }
     const data = changes.map(({ row, column, value }) => ({
       range: `'${workbook.SheetNames[0].replace(/'/g, "''")}'!${XLSX.utils.encode_cell({ r: row, c: column })}`,
       values: [[value]]
@@ -103,13 +221,17 @@ async function editExerciseWorkbook(file, edit) {
     });
     if (!saved.ok) throw new Error(`No s’han pogut desar els canvis (${saved.status}).`);
   } else {
+    const range = XLSX.utils.decode_range(sheet['!ref']);
     changes.forEach(({ row, column, value }) => {
+      range.e.c = Math.max(range.e.c, column);
+      range.e.r = Math.max(range.e.r, row);
       const address = XLSX.utils.encode_cell({ r: row, c: column });
       sheet[address] = { ...(sheet[address] || {}), t: 's', v: String(value) };
       delete sheet[address].f;
       delete sheet[address].w;
     });
-    await uploadSpreadsheet(file.name, XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }), file.id, extractGoogleId(directoryInput.value.trim()));
+    sheet['!ref'] = XLSX.utils.encode_range(range);
+    await uploadSpreadsheet(file.name, XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }), file.id);
   }
 }
 
@@ -131,10 +253,10 @@ function equivalentCatalogExercises(original, catalog, criteria) {
     : exercise['Grups musculars'] || exercise['Zones principals']);
   const required = groups(original);
   if (!required.length) return [];
-  return catalog.filter((candidate) => candidate.ID !== original.ID && isCatalogAvailable(candidate)
+  return preferenceOrder(catalog.filter((candidate) => candidate.ID !== original.ID && canSuggest(candidate)
     && normalizeColumnName(candidate.Modalitat) === normalizeColumnName(original.Modalitat)
     && required.every((group) => groups(candidate).includes(group))
-    && (!criteria || exerciseMatchesCriteria(candidate, criteria)));
+    && (!criteria || exerciseMatchesCriteria(candidate, criteria))));
 }
 
 async function confirmMonthlyReplacements(file, catalog, criteria) {
