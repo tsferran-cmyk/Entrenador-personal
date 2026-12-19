@@ -13,6 +13,22 @@
  check('Each body-zone input is limited by strength days, not all days',[...document.querySelectorAll('#monthly-strength-fields input')].every(input=>input.max==='4'));
  let spec=monthlyPlanSpec(new FormData(form));
  check('Mixed plan has 4 strength routines and 1 mobility routine',spec.routines.filter(r=>r.trainingType==='forca').length===4&&spec.routines.filter(r=>r.trainingType==='mobilitat').length===1);
+ const schedule=values=>{
+  const data=new FormData(form);
+  for(const [name,value] of Object.entries(values))data.set(name,String(value));
+  return monthlyPlanSpec(data,undefined,false).routines.map(r=>r.focus.join('+')||r.trainingType);
+ };
+ const four=schedule({generatedWorkoutCount:4,daysMobilitat:0});
+ check('Two upper and two lower alternate through the cycle',four.join()==='superior,inferior,superior,inferior');
+ check('Adding core distributes both pairs',schedule({daysForca:5,daysMobilitat:0,daysCore:1}).join()==='superior,inferior,core,superior,inferior');
+ const mixed=schedule({daysSuperior:0,daysSuperiorCore:2,daysInferior:2,daysMobilitat:0,generatedWorkoutCount:4});
+ check('Two-zone days are separated by their complement',mixed.every((v,i)=>v!==mixed[(i+1)%4]) && mixed.includes('superior+core'));
+ const full=schedule({daysSuperior:0,daysInferior:0,daysForca:2,daysFullbody:2,daysMobilitat:2,generatedWorkoutCount:4});
+ check('Full-body days alternate with non-strength days',full.join()==='fullbody,mobilitat,fullbody,mobilitat');
+ const uneven=schedule({daysSuperior:3,daysInferior:1,daysMobilitat:0,generatedWorkoutCount:4});
+ check('Impossible split preserves counts and minimizes adjacent repeats',uneven.filter(v=>v==='superior').length===3 && uneven.filter((v,i)=>i && v===uneven[i-1]).length===1);
+ check('All days in one zone still allowed',schedule({daysSuperior:4,daysInferior:0,daysMobilitat:0,generatedWorkoutCount:4}).join()==='superior,superior,superior,superior');
+ check('Changing order alone does not invalidate saved plan',monthlyPlanSignature(spec)===monthlyPlanSignature({...spec,routines:[...spec.routines].reverse()}));
  const catalog=parseExerciseCatalog(window.CATALOG_PREVIEW_ROWS.map(row=>[...row]));
  const generated=monthlyPlanRows(catalog,{...spec,duration:15,hasEquipment:true},{headers:[],rows:[]});
  const dayColumn=generated[0].indexOf('Numero');

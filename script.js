@@ -262,6 +262,76 @@ function monthlyAllocationCounts(formData) {
     strengthDays: Object.values(zones).reduce((sum, days) => sum + days, 0) };
 }
 
+// Build a repeating cycle. Temporary gaps represent unavoidable overlaps:
+// each is removed once the order has been found, never added to the plan.
+function orderMonthlyRoutines(routines) {
+  if (routines.length < 3) return routines;
+  const bits = { superior: 1, inferior: 2, core: 4, fullbody: 7 };
+  const mask = routine => routine.focus.reduce((value, zone) => value | bits[zone], 0);
+  const counts = Array(8).fill(0);
+  for (const routine of routines) counts[mask(routine)]++;
+  // Each set contains mutually conflicting days (one shared zone, or
+  // any two multi-zone days). All need distinct separators in a cycle.
+  const conflicts = [[1,3,5,7], [2,3,6,7], [4,5,6,7], [3,5,6,7]];
+  const total = group => group.reduce((sum, type) => sum + counts[type], 0);
+  // A two-zone day can only border the complementary single zone
+  // or a day with no assigned strength zone. Full-body needs the latter.
+  const pairs = [[3,4], [5,2], [6,1]];
+  const needed = counts[7] + pairs.reduce((n,[pair,single]) => n + Math.max(0, counts[pair] - counts[single]), 0);
+  const size = routines.length;
+  const first = mask(routines[0]);
+  const priority = [...new Set([...routines.map(mask), 0])];
+  const minGaps = Math.max(0, needed - counts[0], 2 * Math.max(...conflicts.map(total)) - size);
+  for (let gaps = minGaps; gaps <= size; gaps++) {
+    counts[0] += gaps;
+    counts[first]--;
+    const path = [first], failed = new Set();
+    function arrange(left) {
+      const last = path.at(-1);
+      if (!left) return !(last & first);
+      // Each remaining day needs two neighbours, the two ends only one.
+      // An equal pair/single block needs an outside link to avoid a subcycle.
+      const degree = i => 2 * counts[i] + Number(first === i) + Number(last === i);
+      const demand = degree(7) + pairs.reduce((n,[pair,single]) => {
+        const a = degree(pair), b = degree(single);
+        const isolated = a && a === b && a+b < 2*(left+1);
+        return n + (isolated ? 1 : Math.max(0,a-b));
+      }, 0);
+      if (demand > degree(0)) return false;
+      const key = last + ':' + counts.join(',');
+      if (failed.has(key)) return false;
+      for (const group of conflicts) {
+        const ends = Number(group.includes(first)) + Number(group.includes(last));
+        if (2 * total(group) + ends > left + 1) return false;
+      }
+      // Prefer the least recently visited zones among compatible days.
+      const choices = priority.filter(i => counts[i] && !(last & i));
+      choices.sort((a,b) => path.lastIndexOf(a) - path.lastIndexOf(b));
+      for (const next of choices) {
+        counts[next]--;
+        path.push(next);
+        if (arrange(left - 1)) return true;
+        path.pop();
+        counts[next]++;
+      }
+      failed.add(key);
+      return false;
+    }
+    if (arrange(size + gaps - 1)) {
+      const remaining = [...routines];
+      const result = path.map(type => {
+        const i = remaining.findIndex(routine => mask(routine) === type);
+        return i < 0 ? null : remaining.splice(i, 1)[0];
+      });
+      const boundary = result.lastIndexOf(null) + 1;
+      return result.slice(boundary).concat(result.slice(0, boundary)).filter(Boolean);
+    }
+    counts[first]++;
+    counts[0] -= gaps;
+  }
+  return routines;
+}
+
 function monthlyPlanSpec(formData, date, checkCapacity = true) {
   const calendar = trainingCalendar(date);
   const { total, types, zones, typeDays, strengthDays } = monthlyAllocationCounts(formData);
@@ -275,7 +345,7 @@ function monthlyPlanSpec(formData, date, checkCapacity = true) {
   const combinations = { superiorInferior: ['superior', 'inferior'], superiorCore: ['superior', 'core'], inferiorCore: ['inferior', 'core'] };
   for (const [zone, count] of Object.entries(zones)) for (let i = 0; i < count; i++) routines.push({ trainingType: 'forca', focus: combinations[zone] || [zone] });
   for (const type of ['mobilitat', 'cardio']) for (let i = 0; i < types[type]; i++) routines.push({ trainingType: type, focus: [] });
-  return { month: calendar.key, total, types, zones, routines,
+  return { month: calendar.key, total, types, zones, routines: orderMonthlyRoutines(routines),
     duration: Number(formData.get('duration') || 30), hasEquipment: formData.get('hasEquipment') === 'si',
     painZones: formData.get('hasPain') === 'si' ? formData.getAll('painZone').sort() : [] };
 }
@@ -285,7 +355,8 @@ function monthlyPlanSignature(spec) {
   // New zero-day options must not invalidate an existing single-zone plan.
   const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
-  const { generationId, ...settings } = spec;
+  // The ordering is derived. Keep existing files and their logged day numbers intact.
+  const { generationId, routines, ...settings } = spec;
   return JSON.stringify(canonical({ ...settings, zones: Object.fromEntries(Object.entries(spec.zones).filter(([, days]) => days > 0)) }));
 }
 

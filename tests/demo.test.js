@@ -49,6 +49,10 @@
  check('Exit empty session directly',!workoutActive&&!finishDialog.open&&!demoLog.length);
  await waitFor(()=>!returningToMenu);
  await startWorkout(ownData);
+ history.back();
+ await waitFor(()=>!workoutActive);
+ check('Back before the first set exits directly',!finishDialog.open&&!demoLog.length);
+ await startWorkout(ownData);
  stageSeries(false,{notes:'Saltat'});
  history.back();
  await waitFor(()=>!workoutActive);

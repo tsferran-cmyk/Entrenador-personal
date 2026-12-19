@@ -44,6 +44,13 @@ propi que es desa també a la columna `ID del pla` del log. Així, la rotació
 i els recomptes del nou pla comencen de zero. Els plans antics sense
 identificador continuen llegint les files sense identificador.
 
+Els plans nous intercalen les zones dels dies de força. Per exemple, dos
+dies de tronc superior, dos d’inferior i un de core s’ordenen com a superior,
+inferior, core, superior i inferior. Les combinacions compten per totes les
+seves zones i el cos sencer en cobreix les tres. Mobilitat i càrdio poden
+separar dies de força. Si alguna repetició és inevitable, es mantenen totes
+les quantitats demanades. Els plans desats conserven la numeració.
+
 **Entrenar** recomana la rutina amb menys sessions completades. En cas
 d’empat, tria el número més baix. **Triar entrenament** permet obrir
 qualsevol altra rutina del pla. Si fas la 1 i després la 3, et proposarà
