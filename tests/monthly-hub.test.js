@@ -42,6 +42,9 @@
  logHeaders.push('ID del pla');
  logs.forEach(row=>row.push(plan.spec.generationId));
  stored.set(logFile.id,[logHeaders,...logs]);
+ const partialOnly=logs.map(row=>{const copy=[...row];copy[9]='Parcial';return copy;});
+ const partialUsage=monthlyUsageFromRows(plan,[logHeaders,...partialOnly]);
+ check('Even a full set of partial rows cannot advance rotation',partialUsage.hasActivity && !partialUsage.lastDay);
  const usage=await readMonthlyPlanUsage(plan);
  check('Sets and duplicate rows count as one completed session',usage.counts.get('1')===1);
  check('Partial sessions do not count as completed routines',usage.counts.get('2')===0);
@@ -85,7 +88,7 @@
  check('Editor respects equipment availability',monthlyExerciseCandidates(noMaterialPlan,noMaterialPlan.routines[0],noMaterialPlan.routines[0].exercises[0],catalog).every(candidate=>exerciseMatchesCriteria(candidate,{trainingType:'forca',focus:[exercise.assignedRegion],painZones:[],hasEquipment:false})));
  stored.get(logFile.id).push(['completion-two','2026-11-23','Auto-generat','2','','Finished','0/1','Sí',0,'Sí',plan.spec.generationId]);
  await trainSavedMonthlyPlan();check('Rotation wraps to first routine',workoutDay==='1');
- finishWorkout(true);await wait(()=>monthlyEntry.status==='ready');
+ stageSeries(true);await saveAndExit(true);await wait(()=>monthlyEntry.status==='ready');
  check('Finishing writes one explicit session-completed marker',stored.get(logFile.id).some(row=>row[0]==='new-session'&&row[stored.get(logFile.id)[0].indexOf('Sessió completada')]==='Sí'));
  check('Completed session immediately updates monthly count',(await readMonthlyPlanUsage(await loadSavedMonthlyPlan())).counts.get('1')===2);
  const legacyLog={id:'legacy-log',name:'legacy-log.xlsx'};stored.set(legacyLog.id,[['Exercici','Completat'],['Historical','Sí']]);workoutLogFile=legacyLog;workoutLogHeaders=['Exercici','Completat'];

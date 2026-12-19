@@ -725,6 +725,8 @@ select:focus {
   background: rgba(2, 8, 13, 0.72);
 }
 
+#finish-form .dialog-actions { display: grid; grid-template-columns: 1fr; gap: 10px; }
+#discard-finish-button { color: var(--danger); }
 #action-progress div { display: flex; align-items: center; gap: 1rem; }
 #action-progress div::before {
   content: "";

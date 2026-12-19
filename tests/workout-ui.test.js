@@ -57,5 +57,26 @@
   finishWorkout(false);
   check(mode+': finish returns to selection',!quizPanel.classList.contains('hidden'));
  }
+ const own=new FormData();own.set('mode','propio');
+ await startWorkout(own);
+ stageSeries(true,{reps:'12'});
+ pauseWorkoutClock();
+ workoutElapsedMs=43000;
+ saveWorkoutState();
+ const saved=getPendingWorkoutState();
+ finishWorkout(false);
+ await resumeWorkout(saved);
+ check('Resume restores active time and draft sets',Math.floor(elapsedWorkoutMs()/1000)===43 && draftRows[0].data.reps==='12');
+ const writer=writeWorkoutRows;
+ writeWorkoutRows=async()=>{throw new Error('simulated outage');};
+ requestWorkoutExit();
+ await saveAndExit(false);
+ check('Failure preserves the draft and keeps exit paused',finishDialog.open && workoutActive && workoutTimer===null && getPendingWorkoutState().draftRows.length===1);
+ document.getElementById('action-warning').close();
+ let batch=[];
+ writeWorkoutRows=async rows=>{batch=rows;};
+ await saveAndExit(false);
+ check('Retry saves a single partial set and clears draft',batch.length===1 && batch[0].data.partial && !workoutActive && !getPendingWorkoutState());
+ writeWorkoutRows=writer;
  document.body.textContent='PASS '+results.length+' UI checks\n'+results.join('\n');
 })().catch(error=>{document.body.textContent='FAIL '+error.stack;});

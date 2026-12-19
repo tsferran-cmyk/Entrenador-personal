@@ -1,5 +1,18 @@
 # Entrenador personal + Google Sheets
 
+## Sortir d’una sessió
+
+Les sèries confirmades es mantenen com a esborrany local fins que acabes
+l’entrenament o decideixes desar-lo. Si encara no has completat cap sèrie,
+**Finalitzar** i el botó enrere tornen al menú sense escriure al log.
+Si ja n’has fet alguna, pots continuar, descartar la sessió o desar-la
+com a parcial. Una sessió parcial conserva les sèries registrades i no
+fa avançar el pla mensual. Tocar fora del diàleg equival a continuar.
+
+El cronòmetre es pausa mentre el diàleg de sortida és obert i quan
+l’aplicació perd el focus o passa a segon pla. Es reprèn quan l’aplicació
+torna a estar activa i el diàleg ja està tancat.
+
 ## Plans mensuals i Pim pam
 
 En generar el pla, l’aplicació torna al menú. Mentre hi hagi un pla del mes

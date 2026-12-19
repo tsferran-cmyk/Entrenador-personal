@@ -78,7 +78,9 @@ function monthlyUsageFromRows(plan, rows) {
     const key = `${day}:${sessionId}`;
     if (!sessions.has(key)) sessions.set(key, { day, completed: false, performed: new Map(), expectedSets: new Map(), index });
     const session = sessions.get(key); session.index = index;
-    if (normalizeColumnName(getColumnValue(record, ['Sessió completada'])) === 'si') session.completed = true;
+    const status = normalizeColumnName(getColumnValue(record, ['Sessió completada']));
+    if (status === 'si') session.completed = true;
+    if (status === 'parcial') session.partial = true;
     if (!['si', 'yes', 'completat'].includes(normalizeColumnName(getColumnValue(record, ['Completat'])))) return;
     const order = Number(getColumnValue(record, ['Ordre exercici']));
     const exerciseId = order > 0 ? `order:${order}` : String(getColumnValue(record, ['Exercici ID'])) || normalizeColumnName(getColumnValue(record, ['Exercici']));
@@ -88,11 +90,11 @@ function monthlyUsageFromRows(plan, rows) {
     session.performed.get(exerciseId).add(number);
     if (/\/\d+/.test(set)) session.expectedSets.set(exerciseId, Number(set.split('/')[1]));
   });
-  const completed = [...sessions.values()].filter(session => session.completed || plan.routines.find(routine => routine.day === session.day).exercises.every((exercise, index) => {
+  const completed = [...sessions.values()].filter(session => !session.partial && (session.completed || plan.routines.find(routine => routine.day === session.day).exercises.every((exercise, index) => {
     const key = session.performed.has(`order:${index + 1}`) ? `order:${index + 1}` : exercise.id || normalizeColumnName(exercise.name);
     const sets = session.performed.get(key), expected = session.expectedSets.get(key) || exercise.totalSeries;
     return sets && Array.from({ length: expected }, (_, index) => index + 1).every(number => sets.has(number));
-  })).sort((a, b) => a.index - b.index);
+  }))).sort((a, b) => a.index - b.index);
   const counts = new Map(plan.routines.map(routine => [routine.day, 0]));
   completed.forEach(session => counts.set(session.day, counts.get(session.day) + 1));
   return { counts, hasActivity, lastDay: completed.at(-1)?.day || '' };
@@ -279,11 +281,6 @@ async function replaceSavedMonthlyExercise(edit, replacementId) {
   let pending = null;
   try { pending = JSON.parse(localStorage.getItem(WORKOUT_STATE_KEY) || 'null'); } catch { /* Invalid local state must not mask a successful save. */ }
   if (pending?.mode === 'auto-generat' && pending.planMonth === plan.month) clearWorkoutState();
-}
-
-async function recordMonthlySessionCompletion() {
-  await appendWorkoutLogRow({ id: '', nameCa: 'Entrenament acabat', source: 'propi' }, 0, true,
-    { sessionCompleted: true, sessionId: workoutSessionId, sessionDay: workoutDay, sessionMode: workoutMode });
 }
 
 function nextRoutineDay(days, lastDay) {

@@ -13,11 +13,14 @@ requestDriveAccess=()=>{};
 loadDirectoryPreference=()=>{directoryInput.value='demo-local';};
 hasValidDirectory=()=>true;
 saveWorkoutState=()=>{};
+recordCatalogUsage=()=>{};
 clearWorkoutState=()=>{};
 offerWorkoutResume=()=>{};
 getPendingWorkoutState=()=>null;
 readCurrentRepetitions=async()=>({headers:['Exercici ID','Sèries','Repeticions','Pes'],rows:[...demoRepetitions.values()]});
-updateCurrentRepetitions=async(exercise,reps,weight)=>{demoRepetitions.set(exercise.id,[exercise.id,getExerciseSeries(exercise),reps,weight]);};
+updateCurrentRepetitions=async updates=>{
+ for(const {exercise,reps,weight} of updates)demoRepetitions.set(exercise.id,[exercise.id,getExerciseSeries(exercise),reps,weight]);
+};
 findCatalogFile=()=>demoCatalogFile;
 findCurrentMonthlyPlanFile=async()=>demoPlans.has('demo-plan-'+trainingCalendar().key)
  ? {id:'demo-plan-'+trainingCalendar().key,name:getCurrentMonthAutoFileName()} : null;
@@ -26,7 +29,7 @@ readMonthlyPlanUsage=async plan=>{
  const completed=demoCompletedRoutines.filter(item=>item.generationId===plan.spec.generationId);
  return {hasActivity:demoLog.some(row=>row.generationId===plan.spec.generationId && row.completed),counts:new Map(plan.routines.map(routine=>[routine.day,completed.filter(item=>item.day===routine.day).length])),lastDay:completed.at(-1)?.day||''};
 };
-recordMonthlySessionCompletion=async()=>{};
+
 editExerciseWorkbook=async(file,edit)=>{
  if(!demoPlans.has(file.id))throw new Error('Pla de demostració desconegut');
  const rows=demoPlans.get(file.id).map(row=>[...row]);
@@ -59,7 +62,11 @@ finishWorkout=completed=>{
  demoFinishWorkout(completed);
 };
 ensureMonthlyTrainingLog=async()=>{};
-appendWorkoutLogRow=async(exercise,series,completed,data)=>{demoLog.push({generationId:workoutCriteria?.generationId,exercise:exercise.id,series,completed,...data});if(completed)exercise.performed=true;};
+writeWorkoutRows=async entries=>{
+ for(const {exercise,setNumber,completed,data} of entries){
+  if(!data.sessionCompleted)demoLog.push({generationId:workoutCriteria?.generationId,exercise:exercise.id,series:setNumber,completed,...data});
+ }
+};
 getTrainedDaysForMonth=async()=>new Set(demoLog.length?[new Date().getDate()]:[]);
 reviewTriedExercises=async()=>{};
 const demoOriginalCreate=createWorkoutExercises;
