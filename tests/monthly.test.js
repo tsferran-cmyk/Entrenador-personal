@@ -95,6 +95,8 @@
   const routineRows=combinedRows.slice(1).filter(row=>cfield(row,'Numero')===day);
   const expected=combinedSpec.routines[day-1].focus;
   const sequence=routineRows.map(row=>cfield(row,'Zona de l’exercici'));
+  const costs=routineRows.map(row=>exerciseMinutes({Dificultat:cfield(row,'Dificultat')}));
+  check('Combined day '+day+' respects exported block budget',routineRows.every(row=>cfield(row,'Dificultat')&&cfield(row,'Bloc de 15 min')===1)&&costs.reduce((a,b)=>a+b,0)<=15&&costs.filter(v=>v===3).length<=3);
   check('Combination '+day+' alternates both zones in exported order',sequence.length>=2&&new Set(sequence).size===2&&sequence.every((zone,index)=>expected.includes(zone)&&(!index||zone!==sequence[index-1])));
   check('Combination '+day+' exports the complete assigned pair',routineRows.every(row=>cfield(row,'Zona assignada')===expected.join(';')));
   check('Combination '+day+' exercises actually belong to their assigned zone',routineRows.every(row=>strengthExerciseRegion(catalog.find(e=>e.ID===cfield(row,'Exercici ID')))===cfield(row,'Zona de l’exercici')));

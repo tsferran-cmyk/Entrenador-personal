@@ -244,9 +244,16 @@ function showMonthlyRoutineDetail(day) {
   const routine = monthlyEntry.plan.routines.find(item => item.day === day);
   const detail = document.getElementById('monthly-routine-detail'); detail.replaceChildren();
   detail.append(monthlyElement('h3', `Exercicis de l’entrenament ${day}`));
+  const levels = routine.exercises.map(item => getColumnValue(item.record, ['Dificultat']));
+  if (levels.every(Boolean)) {
+    const minutes = levels.reduce((sum, Dificultat) => sum + exerciseMinutes({ Dificultat }), 0);
+    detail.append(monthlyElement('p', `Temps estimat: ${minutes} min de ${routine.duration} min disponibles.`));
+  }
   routine.exercises.forEach((exercise, index) => {
     const card = monthlyElement('article', '', 'panel');
     card.append(monthlyElement('strong', `${index + 1}. ${exercise.name}`));
+    const Dificultat = getColumnValue(exercise.record, ['Dificultat']);
+    if (Dificultat) card.append(monthlyElement('p', `${getColumnValue(exercise.record, ['Fase'])} · ${Dificultat} · ~${exerciseMinutes({ Dificultat })} min`));
     card.append(monthlyElement('p', [focusMap[exercise.assignedRegion], getColumnValue(exercise.record, ['Material']), `${exercise.totalSeries} ${exercise.totalSeries === 1 ? 'sèrie' : 'sèries'}`].filter(Boolean).join(' · ')));
     card.append(muscleMap(exercise));
     const description = getColumnValue(exercise.record, ['Descripció', 'Instruccions']);
@@ -259,7 +266,9 @@ function showMonthlyRoutineDetail(day) {
 function monthlyExerciseCandidates(plan, routine, exercise, catalog) {
   const focus = exercise.assignedRegion ? [exercise.assignedRegion] : routine.focus;
   const criteria = { trainingType: routine.type, focus, hasEquipment: plan.spec?.hasEquipment ?? true, painZones: plan.spec?.painZones || [] };
-  return preferenceOrder(catalog.filter(candidate => canSuggest(candidate) && !routine.exercises.some(item => item.id === candidate.ID)
+  const Dificultat = getColumnValue(exercise.record, ['Dificultat']);
+  return preferenceOrder(catalog.filter(candidate => (!Dificultat || exerciseMinutes(candidate) === exerciseMinutes({ Dificultat }))
+    && canSuggest(candidate) && !routine.exercises.some(item => item.id === candidate.ID)
     && exerciseMatchesCriteria(candidate, criteria) && (!exercise.assignedRegion || strengthExerciseRegion(candidate) === exercise.assignedRegion)));
 }
 
@@ -295,7 +304,7 @@ async function replaceSavedMonthlyExercise(edit, replacementId) {
   const repetitions = await readCurrentRepetitions();
   const mapped = applyCurrentRepetition({ id: replacement.ID, nameCa: replacement['Nom CA'], totalSeries: 1 }, repetitions.rows, repetitions.headers);
   const values = { exerciciid: replacement.ID, id: replacement.ID, exercici: replacement['Nom CA'], nomca: replacement['Nom CA'], nomen: replacement['Nom EN'] || '',
-    modalitat: replacement.Modalitat, tipus: `${getColumnValue(exercise.record, ['Fase']) || 'Entrenament principal'} - ${trainingMap[routine.type]?.label || routine.type}`,
+    modalitat: replacement.Modalitat, dificultat: exerciseLevel(replacement), fase: catalogPhase(replacement), tipus: `${catalogPhase(replacement)} - ${trainingMap[routine.type]?.label || routine.type}`,
     material: replacement['Material requerit'], materialopcional: replacement['Material opcional'] || '', descripcio: replacement['Instruccions CA'], instruccions: replacement['Instruccions CA'],
     link: replacement.Link, videoenllac: replacement.Link, zonacorporal: strengthExerciseRegion(replacement) || replacement['Zona corporal'],
     zonesprincipals: catalogGroups(replacement, routine.type), zonessecundaries: replacement['Zones secundàries'] || '', grupsmusculars: replacement['Grups musculars'], grupsarticulars: replacement['Grups articulars'],

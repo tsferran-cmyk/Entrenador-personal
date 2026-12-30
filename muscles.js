@@ -36,14 +36,14 @@ function muscleKeys(groups) {
   const keys = new Set();
   const rules = [
     [/pectoral|pit/, 'chest'], [/biceps/, 'biceps'], [/triceps/, 'triceps'],
-    [/avantbrac|canell/, 'forearm'], [/deltoideposterior|rotador/, 'rearShoulder'],
+    [/avantbrac|canell/, 'forearm'], [/deltoideposterior|maneguet|infraespinos|rotadorsdespatlla/, 'rearShoulder'],
     [/espatll|deltoide(?!posterior)/, 'shoulder rearShoulder'],
-    [/trapezi/, 'traps'], [/dorsal/, 'lats'], [/esquenaalta|escapul|toracic/, 'upperBack traps'],
+    [/trapezi/, 'traps'], [/dorsal/, 'lats'], [/esquenaalta|escapul|toracic|romboide/, 'upperBack traps'],
     [/^esquena$/, 'upperBack lats lumbar'], [/abdomin/, 'abs'], [/oblic/, 'oblique'],
-    [/lumbar|coreposterior/, 'lumbar'], [/^core$|tronc/, 'abs oblique lumbar'],
+    [/lumbar|coreposterior|erectorsespinals|multifid/, 'lumbar'], [/^core$|tronc/, 'abs oblique lumbar'],
     [/gluti|glute/, 'glutes'], [/maluc|pelvis/, 'hip'], [/adductor/, 'inner'],
     [/abductor|glutimitja/, 'outer'], [/quadriceps/, 'quad'], [/isquio/, 'hamstrings'],
-    [/bessons?|soli|panxell/, 'calves'], [/tibial/, 'shin'], [/turmell/, 'ankle'],
+    [/bessons?|soli|panxell|gastrocnemi/, 'calves'], [/tibial|peroneal/, 'shin'], [/turmell/, 'ankle'],
     [/genoll/, 'knee'], [/^cames?$/, 'quad hamstrings calves shin'],
     [/cossencer|fullbody/, 'chest shoulder biceps triceps abs oblique upperBack lats glutes quad hamstrings calves']
   ];

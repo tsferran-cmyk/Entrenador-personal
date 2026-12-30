@@ -29,7 +29,7 @@ function render(){
  const cards=document.getElementById('cards');cards.replaceChildren();
  matches.forEach(e=>{const card=document.createElement('article');card.className='panel';
   const title=document.createElement('h3');title.textContent=e['Nom CA'];card.append(title);
-  for(const text of [e.Modalitat,'Grups: '+catalogGroups(e,criteria.trainingType),'Material: '+e['Material requerit'],'Registre: '+e['Mètriques de registre'],e['Instruccions CA']]){const p=document.createElement('p');p.textContent=text;card.append(p);}cards.append(card);
+  for(const text of [e.Modalitat,e.Fase,exerciseLevel(e)+' · ~'+exerciseMinutes(e)+' min','Grups: '+catalogGroups(e,criteria.trainingType),'Material: '+e['Material requerit'],'Registre: '+e['Mètriques de registre'],e['Instruccions CA']]){const p=document.createElement('p');p.textContent=text;card.append(p);}if(/^https?:\/\//i.test(e.Link)){const link=document.createElement('a');link.href=e.Link;link.target='_blank';link.rel='noopener';link.textContent='Obrir vídeo';card.append(link);}cards.append(card);
  });
 }
 modality.addEventListener('change',refreshGroups);document.getElementById('filters').addEventListener('change',render);refreshGroups();

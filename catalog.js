@@ -7,6 +7,8 @@ function normalizeCatalogExercise(row) {
   return {
     ...row,
     'Preferència': value('Preferència'),
+    Dificultat: value('Dificultat', 'Difficulty'),
+    Fase: value('Fase'),
     ID: String(value('ID')).trim(),
     Actiu: value('Actiu') || 'sí',
     'Nom CA': value('Nom CA'),
@@ -29,9 +31,9 @@ function inferCatalogRegion(groups) {
   const tokens = normalizeColumnName(groups);
   if (/cossencer|fullbody/.test(tokens)) return 'fullbody';
   const regions = [];
-  if (/pectoral|dorsal|esquena|delto|espatll|biceps|triceps|brac|colze|canell/.test(tokens)) regions.push('superior');
-  if (/abdomin|core|oblic|lumbar|tronc|columna/.test(tokens)) regions.push('core');
-  if (/gluti|glute|quadriceps|isquio|bess|soli|cames?|maluc|genoll|turmell|adductor|abductor/.test(tokens)) regions.push('inferior');
+  if (/pectoral|dorsal|esquena|delto|espatll|biceps|triceps|brac|colze|canell|maneguet|infraespinos|trapezi|escapul|romboide/.test(tokens)) regions.push('superior');
+  if (/abdomin|core|oblic|lumbar|tronc|columna|erectorsespinals|multifid/.test(tokens)) regions.push('core');
+  if (/gluti|glute|quadriceps|isquio|bess|soli|gastrocnemi|tibial|peroneal|cames?|maluc|genoll|turmell|adductor|abductor/.test(tokens)) regions.push('inferior');
   return regions.length > 1 ? 'fullbody' : regions[0] || '';
 }
 
@@ -167,6 +169,8 @@ function parseExerciseCatalog(rows) {
     if (!exercise.ID || seen.has(exercise.ID)) throw new Error(`Fila ${index + 2}: cal un ID únic.`);
     seen.add(exercise.ID);
     if (!['si', 'no', 'potser'].includes(normalizeColumnName(exercise.Actiu))) throw new Error(`Fila ${index + 2}: Actiu ha de ser sí, no o potser.`);
+    if (exercise.Dificultat && !['inicial','facil','intermedi','intermedia','avancat','dificil'].includes(normalizeColumnName(exercise.Dificultat)))
+      throw new Error(`Fila ${index + 2} (${exercise.ID}): Dificultat ha de ser Fàcil, Intermedi o Difícil.`);
     if (currentSchema && isCatalogAvailable(exercise)) {
       const required = ['Nom CA', 'Modalitat', 'Material requerit', 'Mètriques de registre'];
       const modality = normalizeColumnName(exercise.Modalitat);
@@ -268,7 +272,11 @@ async function confirmMonthlyReplacements(file, catalog, criteria) {
   const regionColumn = headers.indexOf('Zona de l’exercici');
   for (const original of catalog.filter((exercise) => ids.has(exercise.ID) && normalizeColumnName(exercise.Actiu) === 'no')) {
     const assignedRegions = new Set(rows.filter(row => String(row[idColumn]).trim() === original.ID).map(row => row[regionColumn]).filter(Boolean));
-    const candidates = equivalentCatalogExercises(original, catalog, criteria).filter(candidate => !assignedRegions.size || [...assignedRegions].every(region => strengthExerciseRegion(candidate) === region));
+    const levels = rows.filter(row => String(row[idColumn]).trim() === original.ID)
+      .map(row => row[headers.indexOf('Dificultat')]).filter(Boolean);
+    const candidates = equivalentCatalogExercises(original, catalog, criteria).filter(candidate =>
+      levels.every(Dificultat => exerciseMinutes(candidate) === exerciseMinutes({ Dificultat })) &&
+      [...assignedRegions].every(region => strengthExerciseRegion(candidate) === region));
     const replacement = candidates.find((candidate) => !ids.has(candidate.ID)) || candidates[0];
     if (!replacement) {
       window.alert(`No hi ha cap equivalent disponible per a «${original['Nom CA']}». Revisa el catàleg; no es proposarà l’exercici descartat.`);
@@ -279,12 +287,12 @@ async function confirmMonthlyReplacements(file, catalog, criteria) {
     const mapped = applyCurrentRepetition({ id: replacement.ID, nameCa: replacement['Nom CA'], totalSeries: 1 }, repetitions.rows, repetitions.headers);
     const values = {
       exerciciid: replacement.ID, exercici: replacement['Nom CA'], modalitat: replacement.Modalitat,
-      tipus: `${replacement.Fase || 'Entrenament principal'} - ${replacement.Modalitat}`,
+      tipus: `${catalogPhase(replacement)} - ${replacement.Modalitat}`,
       material: replacement['Material requerit'], materialopcional: replacement['Material opcional'] || '',
       descripcio: replacement['Instruccions CA'], link: replacement.Link,
       zonacorporal: replacement['Zona corporal'], zonesprincipals: replacement['Zones principals'],
       grupsmusculars: replacement['Grups musculars'] || '', grupsarticulars: replacement['Grups articulars'] || '',
-      zonessecundaries: replacement['Zones secundàries'] || '', fase: replacement.Fase || '',
+      zonessecundaries: replacement['Zones secundàries'] || '', fase: catalogPhase(replacement), dificultat: exerciseLevel(replacement),
       series: mapped.totalSeries || 1, repeticions: mapped.reps || '', pes: mapped.weight || ''
     };
     await editExerciseWorkbook(file, (allRows) => allRows.flatMap((row, index) => index > 0 && String(row[idColumn]).trim() === original.ID

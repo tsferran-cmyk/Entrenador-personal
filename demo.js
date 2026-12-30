@@ -90,7 +90,7 @@ catalogExercises=demoCatalog;updateCatalogZones(demoCatalog);
 userStatus.textContent='Demo local';userStatus.className='status-pill online';
 document.getElementById('logout-btn').classList.add('hidden');
 directorySettingsButton.classList.add('hidden');
-const banner=document.createElement('p');banner.className='panel';banner.textContent='Demostració local · Entrenament propi d’exemple i catàleg local de 66 exercicis. Els registres són temporals i no es desen a Drive.';document.querySelector('.app-shell').prepend(banner);
+const banner=document.createElement('p');banner.className='panel';banner.textContent='Demostració local · Entrenament propi d’exemple i catàleg local de '+demoCatalog.length+' exercicis. Els registres són temporals i no es desen a Drive.';document.querySelector('.app-shell').prepend(banner);
 const demoRealCalendar=trainingCalendar;
 let demoDate='';
 trainingCalendar=date=>demoRealCalendar(date || (demoDate ? new Date(demoDate+'T12:00:00') : new Date()));

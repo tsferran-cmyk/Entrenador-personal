@@ -2,8 +2,31 @@
  const results = [];
  function check(name, condition) { if (!condition) throw new Error(name); results.push(name); }
  const actual = parseExerciseCatalog(window.CATALOG_PREVIEW_ROWS.map(row=>[...row]));
- check('Actual workbook has 12 columns and 66 valid unique exercises',window.CATALOG_PREVIEW_ROWS[0].length===12&&actual.length===66);
- check('Schema without Actiu is available by default',actual.every(isCatalogAvailable));
+ check('Actual workbook has 23 columns and 207 valid unique exercises',window.CATALOG_PREVIEW_ROWS[0].length===23&&actual.length===207);
+ check('All difficulty and phase values restored',actual.every(e=>e.Dificultat&&e.Fase)&&[3,5,7].map(n=>actual.filter(e=>exerciseMinutes(e)===n).length).join()==='134,69,4');
+ check('YouTube Shorts read from Link',actual.filter(e=>/^https:\/\/www\.youtube\.com\/shorts\/[\w-]{11}$/.test(e.Link)).length===206);
+ check('Missing video is optional',actual.filter(e=>!e.Link).map(e=>e['Nom CA']).join()==='Saltar a corda');
+ check('Joint filters work for mobility',actual.filter(e=>catalogGroups(e,'mobilitat')).length===63);
+ check('Strength exercises have a body region',actual.filter(e=>catalogGroups(e,'forca')).every(e=>strengthExerciseRegion(e)));
+ check('All 11 static stretches can close a session',actual.filter(e=>catalogPhase(e)==='Estiraments').length===11);
+ const timed=(levels,duration=15)=>chooseWorkoutExercises(levels.map((Dificultat,i)=>({ID:String(i),Dificultat})),duration,false);
+ const phases=['Estirament','Entrenament','Escalfament'].map((Fase,i)=>({ID:String(i),Fase,Dificultat:'Fàcil'}));
+ check('Phases ordered within the budget',chooseWorkoutExercises(phases,15,false).map(e=>e.phase).join()==='Escalfament,Entrenament principal,Estiraments');
+ const easy=Array(12).fill('Fàcil');
+ const costs=items=>items.map(item=>exerciseMinutes(item.exercise));
+ check('3 easy plus intermediate fit in 14 minutes',costs(timed([...easy,'Intermedi'])).sort().join()==='3,3,3,5');
+ check('No fourth easy even with spare time',timed(easy).length===3);
+ check('Advanced and initial aliases',costs(timed(['Avançat','Inicial','Intermedi'])).sort().join()==='3,5,7');
+ check('Three difficult exercises exceed the limit',timed(Array(3).fill('Difícil')).length===2);
+ for(const duration of [15,30,45,60]){
+   const items=chooseWorkoutExercises(actual,duration,false);
+   check('Unique exercises '+duration,new Set(items.map(item=>item.exercise.ID)).size===items.length);
+   for(let block=1;block<=duration/15;block++){
+     const minutes=costs(items.filter(item=>item.block===block));
+     check('Within budget '+duration+' block '+block,minutes.length>0&&minutes.reduce((a,b)=>a+b,0)<=15&&minutes.filter(n=>n===3).length<=3);
+   }
+ }
+ check('Current exercises are all available',actual.every(isCatalogAvailable));
  const mixed=normalizeCatalogExercise({ID:'mixed','Nom CA':'Mixed',Modalitat:'Força; mobilitat','Grups musculars':'Glutis','Grups articulars':'Espatlla',Material:'Sense material'});
  const filter={trainingType:'forca',focus:[],painZones:['Glutis'],hasEquipment:false};
  check('Strength matches muscles',exerciseMatchesCriteria(mixed,filter));

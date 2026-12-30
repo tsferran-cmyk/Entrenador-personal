@@ -63,22 +63,10 @@ let excludedReplacementIds = new Set();
 let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 
 const trainingMap = {
-  cardio: { label: 'Cardio', intro: 'Treball cardiovascular.', blocks: [] },
-  forca: {
-    label: 'Força',
-    intro: 'Treball principal de força i hipertrofia.',
-    blocks: ['3 x 6-8 sentadillas', '3 x 8-10 press de banca', '3 x 10 rems', '3 x 12-15 elevacions de cames']
-  },
-  mobilitat: {
-    label: 'Mobilitat',
-    intro: 'Treball de mobilitat articular i activació.',
-    blocks: ['5 min mobilitat de maluc', '3 rondes de 30s rotació de columna', '2 rondes de 30s estiraments de cames', '5 min respiració i relaxació']
-  },
-  forcaMobilitat: {
-    label: 'Força + mobilitat',
-    intro: 'Combina resistència amb mobilitat per mantenir el moviment net.',
-    blocks: ['3 x 8 press militar', '3 x 10 pesos morts', '2 rondes de 45s mobilitat de turmell', '2 rondes de 45s hip mobility']
-  }
+  cardio: { label: 'Cardio' },
+  forca: { label: 'Força' },
+  mobilitat: { label: 'Mobilitat' },
+  forcaMobilitat: { label: 'Força + mobilitat' }
 };
 
 const focusMap = {
@@ -437,65 +425,152 @@ function* exerciseCombinations(items, count, start = 0, chosen = []) {
   }
 }
 
-function chooseAlternatingExercises(pool, duration, focus, used = new Set()) {
-  const zones = [...new Set(focus)];
-  const buckets = zones.map(zone => preferenceOrder(pool.filter(exercise => strengthExerciseRegion(exercise) === zone)));
-  const missing = zones.filter((zone, index) => !buckets[index].length);
-  if (missing.length) throw new Error(`Falten exercicis de força de ${missing.map(zone => focusMap[zone]).join(' i ')} amb els filtres indicats. No es poden alternar les zones.`);
-  const requested = getWorkoutExerciseDistribution(duration).reduce((sum, phase) => sum + phase.count, 0);
-  const count = Math.min(requested, buckets.reduce((sum, bucket) => sum + bucket.length, 0));
-  let capacity = false;
-  // With an odd exercise count, either zone may lead the alternating sequence.
-  for (let offset = 0; offset < zones.length; offset++) {
-    const order = Array.from({ length: count }, (_, i) => (i + offset) % zones.length);
-    const quotas = buckets.map((bucket, i) => order.filter(index => index === i).length);
-    if (quotas.some((quota, i) => quota > buckets[i].length)) continue;
-    capacity = true;
-    function* selectBuckets(index = 0, selected = []) {
-      if (index === buckets.length) { yield [...selected]; return; }
-      for (const combination of exerciseCombinations(buckets[index], quotas[index])) {
-        selected.push(combination); yield* selectBuckets(index + 1, selected); selected.pop();
+function exerciseMinutes(exercise) {
+  const level = normalizeColumnName(exercise.Dificultat || '');
+  if (['facil', 'inicial'].includes(level)) return 3;
+  if (['dificil', 'avancat'].includes(level)) return 7;
+  return 5;
+}
+
+function exerciseLevel(exercise) {
+  return { 3: 'Fàcil', 5: 'Intermedi', 7: 'Difícil' }[exerciseMinutes(exercise)];
+}
+
+function catalogPhase(exercise) {
+  const tags = normalizeColumnName([exercise.Fase, exercise.Etiquetes].join(' '));
+  if (/estir|cool|tornada/.test(tags)) return 'Estiraments';
+  if (/escalf|warm|activacio/.test(tags) && exerciseMinutes(exercise) === 3) return 'Escalfament';
+  return 'Entrenament principal';
+}
+
+function phaseOrder(exercise) {
+  return { Escalfament: 0, 'Entrenament principal': 1, Estiraments: 2 }[catalogPhase(exercise)];
+}
+
+// Search costs, not exercise permutations. A 15-minute block has at most
+// four slots; equal-cost exercises in a zone are interchangeable for timing.
+function timedSlots(buckets, duration, offset) {
+  const slots = [];
+  const counts = new Map();
+  for (let block = 1; block <= duration / 15; block++) {
+    let best = [], bestMinutes = 0, bestRank = Infinity;
+    const path = [];
+    function explore(minutes, easy, rank) {
+      // Treat 14 and 15 minutes alike so the ranking can favour 3 easy + 1 intermediate.
+      const filled = easy === 3 && minutes === 14 ? 15 : minutes;
+      if (filled > bestMinutes || (filled === bestMinutes && rank < bestRank)) {
+        bestMinutes = filled;
+        bestRank = rank;
+        best = [...path];
+      }
+      const zone = buckets[(offset + slots.length + path.length) % buckets.length];
+      for (const [cost, group] of zone) {
+        if (minutes + cost > 15 || (cost === 3 && easy === 3)) continue;
+        const index = counts.get(group) || 0;
+        if (index >= group.length) continue;
+        counts.set(group, index + 1);
+        path.push({ group, block });
+        explore(minutes + cost, easy + Number(cost === 3), rank + group[index].rank);
+        path.pop();
+        counts.set(group, index);
       }
     }
-    for (const selected of selectBuckets()) {
-      const positions = zones.map(() => 0);
-      const result = order.map(index => ({ exercise: selected[index][positions[index]++], phase: 'Entrenament principal', assignedRegion: zones[index] }));
-      if (!used.has(routineExerciseSignature(result, 'forca'))) return result;
+    explore(0, 0, 0);
+    if (!best.length) break;
+    for (const slot of best) {
+      counts.set(slot.group, (counts.get(slot.group) || 0) + 1);
+      slots.push(slot);
     }
   }
-  if (!capacity) throw new Error('No hi ha prou exercicis de cada zona per mantenir l’alternança amb aquesta durada. Redueix la durada o amplia el catàleg.');
-  throw new Error('El catàleg no permet crear més entrenaments diferents alternant aquestes zones. Redueix els dies o amplia el catàleg.');
+  return slots;
+}
+
+function selectTimedRoutine(pool, duration, zones, used, trainingType) {
+  const buckets = zones.map(zone => {
+    const groups = new Map();
+    pool.forEach((exercise, rank) => {
+      if (zone && strengthExerciseRegion(exercise) !== zone) return;
+      const cost = exerciseMinutes(exercise);
+      if (!groups.has(cost)) groups.set(cost, []);
+      groups.get(cost).push({ exercise, rank, assignedRegion: zone });
+    });
+    return groups;
+  });
+  const missing = zones.filter((zone, i) => !buckets[i].size);
+  if (missing.length) throw new Error(`Falten exercicis de força de ${missing.map(zone => focusMap[zone]).join(' i ')} amb els filtres indicats. No es poden alternar les zones.`);
+  const options = zones.map((_, offset) => timedSlots(buckets, duration, offset));
+  const minutes = slots => slots.reduce((sum, slot) => sum + exerciseMinutes(slot.group[0].exercise), 0);
+  options.sort((a,b) => minutes(b) - minutes(a));
+  for (const slots of options) {
+    if (!slots.length || slots.length < zones.length) continue;
+    const groups = [...new Set(slots.map(slot => slot.group))];
+    const chosen = new Map();
+    function select(index) {
+      if (index < groups.length) {
+        const group = groups[index];
+        const count = slots.filter(slot => slot.group === group).length;
+        for (const items of exerciseCombinations(group, count)) {
+          // Within one cost and region, phases can move across blocks.
+          chosen.set(group, items.sort((a,b) => phaseOrder(a.exercise) - phaseOrder(b.exercise)));
+          const result = select(index + 1);
+          if (result) return result;
+        }
+        return null;
+      }
+      const positions = new Map();
+      const result = slots.map(({ group, block }) => {
+        const position = positions.get(group) || 0;
+        positions.set(group, position + 1);
+        const { exercise, assignedRegion } = chosen.get(group)[position];
+        return { exercise, assignedRegion, block, phase: catalogPhase(exercise) };
+      });
+      if (used.has(routineExerciseSignature(result, trainingType))) return null;
+      // Reorder only within a time block and assigned region, keeping alternation.
+      for (const block of new Set(result.map(item => item.block))) {
+        for (const zone of zones) {
+          const indices = result.flatMap((item,i) => item.block === block && item.assignedRegion === zone ? [i] : []);
+          const sorted = indices.map(i => result[i]).sort((a,b) => phaseOrder(a.exercise) - phaseOrder(b.exercise));
+          indices.forEach((i,j) => { result[i] = sorted[j]; });
+        }
+      }
+      // Dual-purpose activation exercises are main work after the initial warm-up.
+      let started = false;
+      for (const item of result) {
+        if (item.phase !== 'Escalfament') started = true;
+        if (started && item.phase === 'Escalfament' && /entrenament|principal/.test(normalizeColumnName(item.exercise.Fase)))
+          item.phase = 'Entrenament principal';
+      }
+      return result;
+    }
+    const result = select(0);
+    if (result) return result;
+  }
+  throw new Error('El catàleg no permet generar més entrenaments diferents amb aquesta distribució. Redueix els dies o amplia el catàleg.');
+}
+
+function chooseAlternatingExercises(pool, duration, focus, used = new Set()) {
+  const zones = [...new Set(focus)];
+  const eligible = preferenceOrder(pool.filter(item => zones.includes(strengthExerciseRegion(item))));
+  const result = selectTimedRoutine(eligible, duration, zones, used, 'forca');
+  if (result.length < eligible.length && result.at(-1).block < duration / 15)
+    throw new Error('No hi ha prou exercicis de cada zona per mantenir l’alternança amb aquesta durada. Redueix la durada o amplia el catàleg.');
+  return result;
 }
 
 function monthlyPlanRows(catalog, spec, repetitions) {
-  const headers = ['Numero', 'Tipus', 'Exercici', 'Sèries', 'Repeticions', 'Pes', 'Material', 'Material opcional', 'Descripció', 'Link', 'Exercici ID', 'Zona corporal', 'Zones principals', 'Zones secundàries', 'Fase', 'Modalitat', 'Grups musculars', 'Grups articulars', 'Modalitat assignada', 'Zona assignada', 'Mes del pla', 'Configuració del pla', 'Zona de l’exercici'];
+  const headers = ['Numero', 'Tipus', 'Exercici', 'Sèries', 'Repeticions', 'Pes', 'Material', 'Material opcional', 'Descripció', 'Link', 'Exercici ID', 'Zona corporal', 'Zones principals', 'Zones secundàries', 'Fase', 'Modalitat', 'Grups musculars', 'Grups articulars', 'Modalitat assignada', 'Zona assignada', 'Mes del pla', 'Configuració del pla', 'Zona de l’exercici', 'Dificultat', 'Bloc de 15 min'];
   const rows = [], used = new Set();
   spec.routines.forEach((routine, index) => {
     const criteria = { ...routine, hasEquipment: spec.hasEquipment, painZones: spec.painZones };
-    const pool = preferenceOrder(catalog.filter(exercise => canSuggest(exercise) && exerciseMatchesCriteria(exercise, criteria)));
+    const pool = catalog.filter(exercise => canSuggest(exercise) && exerciseMatchesCriteria(exercise, criteria));
     if (!pool.length) throw new Error(`No hi ha exercicis per al dia ${index + 1}: ${trainingMap[routine.trainingType].label}${routine.focus.length ? ` (${routine.focus.map(zone => focusMap[zone]).join(' + ')})` : ''}, amb els filtres indicats.`);
-    let selected = isAlternatingStrength(criteria) ? chooseAlternatingExercises(pool, spec.duration, routine.focus, used) : chooseWorkoutExercises(pool, spec.duration, false);
-    const signature = items => routineExerciseSignature(items, routine.trainingType);
-    if (used.has(signature(selected))) {
-      // Enumerate only until finding a new exercise set; at most 31 sets are used.
-      const size = selected.length;
-      const positions = Array.from({ length: size }, (_, i) => i);
-      let found = false;
-      while (positions.length) {
-        const alternative = positions.map(i => ({ exercise: pool[i], phase: 'Entrenament principal' }));
-        if (!used.has(signature(alternative))) { selected = alternative; found = true; break; }
-        let cursor = size - 1;
-        while (cursor >= 0 && positions[cursor] === pool.length - size + cursor) cursor--;
-        if (cursor < 0) break;
-        positions[cursor]++;
-        for (let j = cursor + 1; j < size; j++) positions[j] = positions[j - 1] + 1;
-      }
-      if (!found) throw new Error(`El catàleg no permet generar ${spec.total} entrenaments diferents amb aquesta distribució. Redueix els dies o amplia el catàleg.`);
-    }
-    used.add(signature(selected));
-    selected.forEach(({ exercise, phase, assignedRegion }) => {
+    const selected = isAlternatingStrength(criteria)
+      ? chooseAlternatingExercises(pool, spec.duration, routine.focus, used)
+      : chooseWorkoutExercises(pool, spec.duration, false, used, routine.trainingType);
+    used.add(routineExerciseSignature(selected, routine.trainingType));
+    selected.forEach(({ exercise, phase, assignedRegion, block }) => {
       const mapped = applyCurrentRepetition({ id: exercise.ID, nameCa: exercise['Nom CA'] }, repetitions.rows, repetitions.headers);
-      rows.push([index + 1, `${phase} - ${trainingMap[routine.trainingType].label}`, exercise['Nom CA'], mapped.totalSeries || 1, mapped.reps || '', mapped.weight || '', exercise['Material requerit'], exercise['Material opcional'] || '', exercise['Instruccions CA'], exercise.Link, exercise.ID, inferCatalogRegion(catalogGroups(exercise, routine.trainingType)), catalogGroups(exercise, routine.trainingType), exercise['Zones secundàries'] || '', phase, exercise.Modalitat, exercise['Grups musculars'], exercise['Grups articulars'], routine.trainingType, routine.focus.join(';'), spec.month, JSON.stringify(spec), assignedRegion || '']);
+      rows.push([index + 1, `${phase} - ${trainingMap[routine.trainingType].label}`, exercise['Nom CA'], mapped.totalSeries || 1, mapped.reps || '', mapped.weight || '', exercise['Material requerit'], exercise['Material opcional'] || '', exercise['Instruccions CA'], exercise.Link, exercise.ID, inferCatalogRegion(catalogGroups(exercise, routine.trainingType)), catalogGroups(exercise, routine.trainingType), exercise['Zones secundàries'] || '', phase, exercise.Modalitat, exercise['Grups musculars'], exercise['Grups articulars'], routine.trainingType, routine.focus.join(';'), spec.month, JSON.stringify(spec), assignedRegion || '', exerciseLevel(exercise), block]);
     });
   });
   return [headers, ...rows];
@@ -547,60 +622,6 @@ function updateCatalogZones(exercises, requestedTypes) {
   });
 }
 
-function createWorkoutPlan(formData) {
-  const mode = formData.get('mode');
-
-  if (mode === 'propio') {
-    const selectedTrainingFile = JSON.parse(localStorage.getItem(TRAINING_FILE_KEY) || 'null');
-    return `
-      <h3>Entrenament propi</h3>
-      <p>Has seleccionat llegir el teu propi entrenament des del directori autoritzat.</p>
-      <p><strong>Directori seleccionat:</strong> ${directoryInput.value.trim() || 'No definit'}</p>
-      <p><strong>Fitxer seleccionat:</strong> ${escapeMarkup(selectedTrainingFile?.name || 'No trobat')}</p>
-      <p><strong>Accés:</strong> ${userStatus.textContent}</p>
-    `;
-  }
-
-  const trainingType = formData.get('trainingType') || 'forca';
-  const duration = Number(formData.get('duration') || 30);
-  const focus = formData.getAll('focus');
-  const plan = trainingMap[trainingType];
-
-  return `
-    <h3>${plan.label}</h3>
-    <p><strong>Durada:</strong> ${duration} minuts</p>
-    <p><strong>Zones:</strong> ${focus.length ? focus.map((item) => focusMap[item]).join(', ') : 'totes'}</p>
-    <p><strong>Objectiu:</strong> ${plan.intro}</p>
-    <ul>
-      ${plan.blocks
-        .map((block, index) => `<li>${index === 0 ? 'Calentament' : `Bloc ${index}`}: ${block}</li>`)
-        .join('')}
-      <li>3-5 min de cooldown i estiraments finals.</li>
-    </ul>
-  `;
-}
-
-function createFallbackWorkoutExercises(formData) {
-  const mode = formData.get('mode');
-  const plan = trainingMap[formData.get('trainingType') || 'forca'];
-  const blocks = mode === 'pim-pam' ? plan.blocks : ['Exercici propi recuperat del directori'];
-
-  return blocks.map((block, index) => ({
-    type: mode === 'pim-pam' ? plan.label : 'Entrenament propi',
-    videoUrl: '',
-    nameCa: mode === 'pim-pam' ? block : 'Exercici del fitxer d’entrenament',
-    nameEn: 'Exercise from training file',
-    sets: '',
-    reps: '',
-    weight: '',
-    equipment: '',
-    description: '',
-    label: block,
-    index,
-    source: mode === 'pim-pam' ? 'catalog' : 'propi'
-  }));
-}
-
 function downloadSpreadsheetTemplate(type) {
   if (!window.XLSX) {
     showWarning('La llibreria Excel encara no està disponible. Torna-ho a provar en uns segons.');
@@ -609,11 +630,11 @@ function downloadSpreadsheetTemplate(type) {
   }
 
   const ownHeaders = ['Numero', 'Tipus', 'Exercici', 'Sèries', 'Repeticions', 'Descans', 'Pes', 'Material', 'Descripció', 'Link'];
-  const catalogHeaders = ['ID', 'Nom CA', 'Nom EN', 'Modalitat', 'Grups musculars', 'Grups articulars', 'Patró de moviment', 'Material', 'Lateralitat', 'Mètriques de registre', 'Instruccions', 'Vídeo / enllaç'];
+  const catalogHeaders = ['ID', 'Nom CA', 'Nom EN', 'Modalitat', 'Grups musculars', 'Grups articulars', 'Patró de moviment', 'Material', 'Lateralitat', 'Mètriques de registre', 'Instruccions', 'Vídeo / enllaç', 'Dificultat', 'Fase'];
   const headers = type === 'propi' ? ownHeaders : catalogHeaders;
   const example = type === 'propi'
     ? [1, 'Força', 'Exemple d’exercici', 3, '8-10', '60"', 60, 'Material', 'Descriu aquí com fer-lo.', 'https://...']
-    : ['EX001', 'Exemple d’exercici', 'Example exercise', 'Força', 'Pectorals', '', 'Empenta', 'Sense material', 'Bilateral', 'Sèries; repeticions', 'Descriu aquí com fer-lo.', 'https://...'];
+    : ['EX001', 'Exemple d’exercici', 'Example exercise', 'Força', 'Pectorals', '', 'Empenta', 'Sense material', 'Bilateral', 'Sèries; repeticions', 'Descriu aquí com fer-lo.', 'https://...', 'Intermedi', 'Entrenament'];
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([headers, example]);
   XLSX.utils.book_append_sheet(workbook, sheet, type === 'propi' ? 'Entrenament propi' : 'Catàleg');
@@ -644,39 +665,6 @@ function parseSeriesCount(value) {
 
 function getExerciseSeries(exercise) {
   return Math.max(1, Number(exercise.totalSeries || parseSeriesCount(exercise.sets)) || 1);
-}
-
-function getWorkoutExerciseDistribution(duration) {
-  const total = Math.max(3, Math.round(Number(duration || 15) / 15 * 3));
-  const edgeCount = Math.max(1, Math.round(total * 0.15));
-  const counts = [edgeCount, total - edgeCount * 2, edgeCount];
-  return [
-    { name: 'Escalfament', count: counts[0], match: ['escalf', 'warm', 'activació'] },
-    { name: 'Entrenament principal', count: counts[1], match: ['força', 'mobilitat', 'principal'] },
-    { name: 'Estiraments', count: counts[2], match: ['estir', 'cool', 'tornada'] }
-  ];
-}
-
-function chooseWorkoutExercises(exercises, duration, rotate = true) {
-  // The current catalogue does not require the legacy Fase/Etiquetes columns.
-  if (exercises.every((exercise) => !exercise.Fase && !exercise.Etiquetes)) {
-    const count = getWorkoutExerciseDistribution(duration).reduce((sum, phase) => sum + phase.count, 0);
-    return chooseDailyExercises(exercises, count, rotate).map((exercise) => ({ exercise, phase: 'Entrenament principal' }));
-  }
-  const selectedIds = new Set();
-  const result = [];
-  getWorkoutExerciseDistribution(duration).forEach((phase) => {
-    const phaseExercises = exercises.filter((exercise) => {
-      const phaseText = `${exercise.Fase || ''} ${exercise.Etiquetes || ''} ${exercise.Modalitat || ''}`.toLocaleLowerCase();
-      return phase.match.some((term) => phaseText.includes(term));
-    });
-    chooseDailyExercises(phaseExercises.filter((exercise) => !selectedIds.has(exercise.ID)), phase.count, rotate)
-      .forEach((exercise) => {
-        selectedIds.add(exercise.ID);
-        result.push({ exercise, phase: phase.name });
-      });
-  });
-  return result;
 }
 
 function getExerciseDay(exercise) {
@@ -881,6 +869,8 @@ async function createWorkoutExercises(formData) {
           assignedRegion: getColumnValue(exercise, ['Zona de l’exercici']),
           planMonth: getColumnValue(exercise, ['Mes del pla']) || (mode === 'auto-generat' && selectedTrainingFile.name === getCurrentMonthAutoFileName() ? trainingCalendar().key : ''),
           phase: getColumnValue(exercise, ['Fase']),
+          Dificultat: getColumnValue(exercise, ['Dificultat']),
+          block: getColumnValue(exercise, ['Bloc de 15 min']),
           source: 'propi',
         }));
       if (!exercises.length) throw new Error('El fitxer d’entrenament no conté cap exercici vàlid.');
@@ -943,7 +933,8 @@ async function createWorkoutExercises(formData) {
     const duration = Number(formData.get('duration') || 15);
     const source = isAlternatingStrength(workoutCriteria) ? chooseAlternatingExercises(selected, duration, workoutCriteria.focus) : chooseWorkoutExercises(selected, duration);
 
-    const result = source.map(({ exercise, phase, assignedRegion }, index) => ({
+    const result = source.map(({ exercise, phase, assignedRegion, block }, index) => ({
+      Dificultat: exerciseLevel(exercise), block,
       assignedRegion: assignedRegion || '',
       type: `${phase} - ${exercise.Modalitat || 'Entrenament'}`,
       phase,
@@ -970,7 +961,7 @@ async function createWorkoutExercises(formData) {
   }
 }
 
-function chooseDailyExercises(exercises, count, rotate = true) {
+function chooseWorkoutExercises(exercises, duration, rotate = true, used = new Set(), trainingType = '') {
   const state = !rotate ? { sessions: 0, recent: [] } : JSON.parse(localStorage.getItem('fitflow-proposal-state') || '{"sessions":0,"recent":[]}');
   const recentIds = new Set(state.recent || []);
   const repeatSession = state.sessions % 2 === 1;
@@ -980,10 +971,10 @@ function chooseDailyExercises(exercises, count, rotate = true) {
     }
     return Number(recentIds.has(first.ID)) - Number(recentIds.has(second.ID));
   });
-  const selected = preferenceOrder(ordered).slice(0, count);
+  const selected = selectTimedRoutine(preferenceOrder(ordered), duration, [''], used, trainingType);
   if (rotate) localStorage.setItem('fitflow-proposal-state', JSON.stringify({
     sessions: state.sessions + 1,
-    recent: selected.map((exercise) => exercise.ID).filter(Boolean)
+    recent: selected.map(({ exercise }) => exercise.ID).filter(Boolean)
   }));
   return selected;
 }
@@ -1055,6 +1046,7 @@ function findReplacementExercise(currentExercise) {
   const usage = getCatalogUsage();
   const candidates = catalogExercises.filter((exercise) => {
     if (!canSuggest(exercise) || exercise.ID === currentId) return false;
+    if (currentExercise.block && exerciseMinutes(exercise) !== exerciseMinutes(currentExercise)) return false;
     if (currentExercise.assignedRegion && strengthExerciseRegion(exercise) !== currentExercise.assignedRegion) return false;
     const candidateZones = getZoneTokens(catalogGroups(exercise, workoutCriteria.trainingType));
     const sharesZone = !currentZones.length || currentZones.some((zone) => candidateZones.includes(zone));
@@ -1523,7 +1515,8 @@ function renderCurrentExercise() {
   const exercise = workoutExercises[currentExerciseIndex];
   if (!exercise) return;
 
-  document.getElementById('exercise-type').textContent = exercise.type;
+  document.getElementById('exercise-type').textContent = exercise.Dificultat
+    ? `${exercise.type} · ${exerciseLevel(exercise)} · ~${exerciseMinutes(exercise)} min` : exercise.type;
   document.getElementById('exercise-name-ca').textContent = exercise.nameCa || 'Nom de l’exercici pendent';
   const english = document.getElementById('exercise-name-en');
   english.textContent = exercise.nameEn || catalogMatch(exercise)?.['Nom EN'] || '';
@@ -2206,7 +2199,8 @@ function initApp() {
         totalSeries: 1
       }, repetitions.rows, repetitions.headers);
       workoutExercises[currentExerciseIndex] = {
-        type: replacement.Modalitat || currentExercise.type,
+        type: `${catalogPhase(replacement)} - ${replacement.Modalitat || 'Entrenament'}`,
+        Dificultat: exerciseLevel(replacement), block: currentExercise.block, phase: catalogPhase(replacement),
         videoUrl: replacement.Link || replacement['Enllaç vídeo'] || replacement['Vídeo'] || '',
         nameCa: replacement['Nom CA'] || 'Exercici sense nom',
         nameEn: replacement['Nom EN'] || 'Exercise without name',

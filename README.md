@@ -106,12 +106,38 @@ Proves locals: `tests/run-catalog-tests.ps1`,
 i `tests/run-workout-ui-tests.ps1 -Demo`.
 El nou flux de consulta i edició es comprova amb `tests/run-workout-ui-tests.ps1 -Hub`.
 
-## Catàleg actual: 12 columnes
+## Temps de les propostes
 
-El catàleg local té 66 exercicis i les columnes, en aquest ordre:
-`ID`, `Nom CA`, `Nom EN`, `Modalitat`, `Grups musculars`, `Grups articulars`,
-`Patró de moviment`, `Material`, `Lateralitat`, `Mètriques de registre`,
-`Instruccions`, `Vídeo / enllaç`.
+Pim pam i els plans mensuals nous es calculen per blocs de 15 minuts. Cada
+exercici compta una vegada, no per sèrie: **Fàcil 3 min, Intermedi 5 min,
+Difícil 7 min**. Es poden combinar nivells, sense superar 15 minuts ni tres
+fàcils per bloc. Per exemple, tres fàcils i un intermedi sumen 14 min.
+Si falten opcions compatibles, el bloc pot quedar més curt. Són estimacions:
+les sèries, els descansos i el ritme real poden canviar la durada.
+
+La fase no reserva temps addicional. El generador ordena les activacions fàcils
+abans del treball principal i els estiraments al final quan ho permeten el bloc
+i l’alternança de zones. No es garanteixen totes les fases: si no hi apareixen,
+cal preveure-les a part. Els canvis d’exercici dels plans nous mantenen el cost.
+Els entrenaments propis i els plans ja desats no es recalculen.
+
+## Catàleg actual: 207 exercicis i 23 columnes
+
+El llibre conserva els ID i els 206 enllaços de YouTube Shorts del catàleg
+ampliat. «Saltar a corda» no té vídeo. El camp `Link` conté l’URL completa.
+Les antigues `Zones principals` ara s’anomenen `Grups musculars` i les
+articulacions principals de `Notes` també es troben a `Grups articulars`.
+Les zones secundàries es conserven. Hi ha 144 exercicis de força (9 també
+de càrdio) i 63 de mobilitat, inclosos 11 estiraments finals.
+
+El format ampliat admet `Material requerit`, `Instruccions CA` i `Link`
+com a equivalents de `Material`, `Instruccions` i `Vídeo / enllaç` de la
+plantilla reduïda. Actualitzar la previsualització no modifica l’Excel.
+
+S’accepten també els nivells antics `Inicial` i `Avançat`. Sense dificultat es
+compten 5 min; sense fase es considera treball principal. `Patró de moviment` i
+`Lateralitat` són descriptius, no filtres. Les mètriques es validen però no
+canvien la durada. El vídeo és opcional.
 
 Cal informar ID únic, nom català, modalitat, material i mètriques. Força exigeix
 grups musculars; mobilitat exigeix grups articulars; una modalitat combinada
