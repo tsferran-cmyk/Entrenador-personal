@@ -118,6 +118,14 @@
  check('Session state preserves alternating sequence',saved.exercises.map(e=>e.assignedRegion).join(';')===pairedSession.map(e=>e.assignedRegion).join(';'));
  const fixture=(id,zone)=>normalizeCatalogExercise({ID:id,'Nom CA':id,Modalitat:'Força','Grups musculars':{superior:'Pectorals',inferior:'Quàdriceps',core:'Abdominals'}[zone],'Zona corporal':zone,Material:'Cap','Mètriques de registre':'Repeticions'});
  const synthetic=['superior','inferior','core'].flatMap(zone=>Array.from({length:8},(_,i)=>fixture(zone+i,zone)));
+ const arms=['Bíceps','Bíceps','Bíceps','Tríceps','Tríceps','Tríceps'].map((muscle,i)=>({...fixture('arm'+i,'superior'),'Grups musculars':muscle}));
+ const varied=items=>items.every(({exercise},i)=>!i||exercise['Grups musculars']!==items[i-1].exercise['Grups musculars']);
+ for(const rotate of [true,false]){
+  const proposed=chooseWorkoutExercises(arms,30,rotate,new Set(),rotate?'':'forca');
+  check((rotate?'Pim Pam':'Monthly')+' varies muscles without changing selection',varied(proposed)&&routineExerciseSignature(proposed,'forca')===routineExerciseSignature(arms.map(exercise=>({exercise})),'forca'));
+ }
+ const mixed=chooseAlternatingExercises([...arms,...synthetic.filter(e=>strengthExerciseRegion(e)==='core')],60,['superior','core']);
+ check('Upper-body turns vary across alternating blocks',mixed.length===12&&varied(mixed.filter(item=>item.assignedRegion==='superior'))&&mixed.every((item,i)=>!i||item.assignedRegion!==mixed[i-1].assignedRegion));
  for(const duration of [15,30,45,60]){
   const selection=chooseAlternatingExercises(synthetic,duration,['superior','core']);
   check(duration+' minutes keeps strict alternation and no repeats',selection.length===duration/15*3&&new Set(selection.map(item=>item.exercise.ID)).size===selection.length&&selection.every((item,i)=>!i||item.assignedRegion!==selection[i-1].assignedRegion));

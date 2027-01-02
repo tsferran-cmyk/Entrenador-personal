@@ -485,6 +485,48 @@ function timedSlots(buckets, duration, offset) {
   return slots;
 }
 
+function spaceMuscleGroups(items) {
+  const muscles = new Map(items.map(({ exercise }) => [exercise,
+    new Set((exercise['Grups musculars'] || exercise['Zones principals'] || '')
+      .split(/[;,]/).map(name => normalizeColumnName(name)).filter(Boolean))
+  ]));
+  // Compare successive visits to this region, including across block boundaries.
+  function repeats() {
+    let total = 0;
+    for (let i = 1; i < items.length; i++) {
+      const previous = muscles.get(items[i - 1].exercise);
+      for (const muscle of muscles.get(items[i].exercise)) {
+        if (previous.has(muscle)) total++;
+      }
+    }
+    return total;
+  }
+  function swap(a, b) {
+    [a.exercise, b.exercise] = [b.exercise, a.exercise];
+  }
+  let score = repeats();
+  while (score) {
+    let best = null;
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i];
+      for (let j = i + 1; j < items.length; j++) {
+        const b = items[j];
+        if (a.phase !== b.phase) continue;
+        if (a.block !== b.block && exerciseMinutes(a.exercise) !== exerciseMinutes(b.exercise)) continue;
+        swap(a, b);
+        const candidate = repeats();
+        swap(a, b);
+        if (candidate < score) {
+          score = candidate;
+          best = [a, b];
+        }
+      }
+    }
+    if (!best) break;
+    swap(...best);
+  }
+}
+
 function selectTimedRoutine(pool, duration, zones, used, trainingType) {
   const buckets = zones.map(zone => {
     const groups = new Map();
@@ -539,6 +581,9 @@ function selectTimedRoutine(pool, duration, zones, used, trainingType) {
         if (item.phase !== 'Escalfament') started = true;
         if (started && item.phase === 'Escalfament' && /entrenament|principal/.test(normalizeColumnName(item.exercise.Fase)))
           item.phase = 'Entrenament principal';
+      }
+      for (const zone of zones) {
+        spaceMuscleGroups(result.filter(item => item.assignedRegion === zone));
       }
       return result;
     }
