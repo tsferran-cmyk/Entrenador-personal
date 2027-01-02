@@ -409,7 +409,7 @@ function strengthExerciseRegion(exercise) {
 }
 
 function isAlternatingStrength(criteria) {
-  return criteria.trainingType === 'forca' && criteria.focus.length > 1 && !criteria.focus.includes('fullbody');
+  return criteria.trainingType === 'forca' && (criteria.focus.length > 1 || criteria.focus.includes('fullbody'));
 }
 
 function routineExerciseSignature(items, trainingType) {
@@ -549,7 +549,7 @@ function selectTimedRoutine(pool, duration, zones, used, trainingType) {
 }
 
 function chooseAlternatingExercises(pool, duration, focus, used = new Set()) {
-  const zones = [...new Set(focus)];
+  const zones = focus.includes('fullbody') ? ['superior', 'inferior', 'core'] : [...new Set(focus)];
   const eligible = preferenceOrder(pool.filter(item => zones.includes(strengthExerciseRegion(item))));
   const result = selectTimedRoutine(eligible, duration, zones, used, 'forca');
   if (result.length < eligible.length && result.at(-1).block < duration / 15)
@@ -701,8 +701,8 @@ function applyCurrentRepetition(exercise, repetitionRows, headers) {
     ...exercise,
     totalSeries: parseSeriesCount(match[headers.findIndex((header) => normalizeColumnName(header) === 'series')]),
     sets: match[headers.findIndex((header) => normalizeColumnName(header) === 'series')] || exercise.sets,
-    reps: match[headers.findIndex((header) => normalizeColumnName(header) === 'repeticions')] || exercise.reps,
-    weight: match[headers.findIndex((header) => ['pes', 'peskg'].includes(normalizeColumnName(header)))] || exercise.weight
+    reps: String(match[headers.findIndex((header) => normalizeColumnName(header) === 'repeticions')] ?? '').trim() || exercise.reps,
+    weight: String(match[headers.findIndex((header) => ['pes', 'peskg'].includes(normalizeColumnName(header)))] ?? '').trim() || exercise.weight
   };
 }
 
@@ -744,12 +744,28 @@ function stageRepetitions(exercise, reps, weight) {
   draftRepetitions['exercise:' + (exercise.id || exercise.nameCa)] = { exercise: { ...exercise }, reps, weight };
 }
 
+function seriesDefaults(exercise) {
+  // Only reuse a completed set of this occurrence, never a skipped or replaced exercise.
+  const previous = draftRows.findLast(row => row.order === currentExerciseIndex + 1
+    && row.completed && row.setNumber <= currentSeriesIndex
+    && getExerciseRepetitionKey(row.exercise) === getExerciseRepetitionKey(exercise));
+  const value = field => String(previous?.data[field] ?? '').trim()
+    || String(exercise.prescribed?.[field] ?? '').trim() || String(exercise[field] ?? '').trim();
+  return { reps: value('reps'), weight: value('weight') };
+}
+
 function maybeUpdateCurrentRepetitions(exercise, reps, weight) {
   if (!reps && !weight) return;
-  const currentReps = String(exercise.reps || '').trim();
+  const currentReps = String(exercise.reps ?? '').trim();
   const nextReps = String(reps || '').trim();
-  if (currentReps && nextReps && currentReps !== nextReps
-    && !window.confirm(`Has fet ${nextReps} repeticions i en constaven ${currentReps}. Vols actualitzar Repeticions actuals?`)) return;
+  // A decision about future workouts must not prevent prefilling today's sets.
+  if (currentReps && nextReps && currentReps !== nextReps) {
+    exercise.repetitionChoices ??= {};
+    if (!Object.hasOwn(exercise.repetitionChoices, nextReps)) {
+      exercise.repetitionChoices[nextReps] = window.confirm(`Has fet ${nextReps} repeticions i en constaven ${currentReps}. Vols actualitzar Repeticions actuals?`);
+    }
+    if (!exercise.repetitionChoices[nextReps]) return;
+  }
   stageRepetitions(exercise, nextReps, String(weight || '').trim());
 }
 
@@ -873,6 +889,10 @@ async function createWorkoutExercises(formData) {
           block: getColumnValue(exercise, ['Bloc de 15 min']),
           source: 'propi',
         }));
+      // Monthly rows are snapshots of history, not explicit targets from a personal plan.
+      if (mode === 'propio') {
+        for (const exercise of exercises) exercise.prescribed = { reps: exercise.reps, weight: exercise.weight };
+      }
       if (!exercises.length) throw new Error('El fitxer d’entrenament no conté cap exercici vàlid.');
       if (mode === 'auto-generat') workoutCriteria.generationId = monthlyEntry.plan?.spec?.generationId || '';
       let currentCatalog = [];
@@ -1265,12 +1285,11 @@ let workoutElapsedMs = 0;
 let workoutActive = false;
 let workoutSaving = false;
 let returningToMenu = false;
-let lostFocus = false;
 let draftRows = [];
 let draftRepetitions = {};
 
 function elapsedWorkoutMs() {
-  return workoutElapsedMs + (workoutStartedAt === null ? 0 : performance.now() - workoutStartedAt);
+  return workoutElapsedMs + (workoutStartedAt === null ? 0 : Date.now() - workoutStartedAt);
 }
 
 function drawWorkoutTime() {
@@ -1288,12 +1307,13 @@ function pauseWorkoutClock() {
 }
 
 function syncWorkoutClock() {
-  if (!workoutActive || workoutSaving || finishDialog.open || document.hidden || lostFocus) {
+  if (!workoutActive || workoutSaving || finishDialog.open) {
     pauseWorkoutClock();
     return;
   }
-  if (workoutStartedAt !== null || !ensureWorkoutMonth()) return;
-  workoutStartedAt = performance.now();
+  if (!ensureWorkoutMonth()) return;
+  if (workoutStartedAt !== null) return drawWorkoutTime();
+  workoutStartedAt = Date.now();
   drawWorkoutTime();
   workoutTimer = setInterval(() => {
     if (ensureWorkoutMonth()) drawWorkoutTime();
@@ -1367,13 +1387,8 @@ function setupWorkoutExit() {
     else requestWorkoutExit();
   });
   document.addEventListener('visibilitychange', syncWorkoutClock);
-  window.addEventListener('blur', () => { lostFocus = true; syncWorkoutClock(); });
-  window.addEventListener('focus', () => { lostFocus = false; syncWorkoutClock(); });
-  window.addEventListener('pagehide', pauseWorkoutClock);
-  window.addEventListener('pageshow', () => {
-    lostFocus = !document.hasFocus();
-    syncWorkoutClock();
-  });
+  window.addEventListener('pagehide', () => { if (workoutActive) saveWorkoutState(); });
+  window.addEventListener('pageshow', syncWorkoutClock);
 }
 
 function saveWorkoutState() {
@@ -1527,8 +1542,9 @@ function renderCurrentExercise() {
   seriesButton.textContent = `${Math.min(currentSeriesIndex + 1, totalSeries)}/${totalSeries}`;
   seriesEditor.value = totalSeries;
   seriesEditor.min = Math.min(currentSeriesIndex + 1, totalSeries);
-  document.getElementById('exercise-reps').textContent = exercise.reps || '-';
-  document.getElementById('exercise-weight').textContent = exercise.weight || '-';
+  const defaults = seriesDefaults(exercise);
+  document.getElementById('exercise-reps').textContent = defaults.reps || '-';
+  document.getElementById('exercise-weight').textContent = defaults.weight || '-';
   document.getElementById('exercise-equipment').textContent = exercise.equipment || 'Encara no especificat';
   const optionalEquipment = document.getElementById('exercise-optional-equipment');
   optionalEquipment.textContent = exercise.optionalEquipment ? `Material opcional: ${exercise.optionalEquipment}` : '';
@@ -1567,7 +1583,8 @@ async function commitSeriesChange() {
   exercise.sets = requested;
   editor.classList.add('hidden');
   document.getElementById('exercise-sets').classList.remove('hidden');
-  stageRepetitions(exercise, exercise.reps, exercise.weight);
+  const pending = draftRepetitions['exercise:' + (exercise.id || exercise.nameCa)];
+  stageRepetitions(exercise, pending?.reps ?? exercise.reps, pending?.weight ?? exercise.weight);
   saveWorkoutState();
   renderCurrentExercise();
 }
@@ -2139,10 +2156,20 @@ function initApp() {
     input.addEventListener('change', () => updateCatalogZones(catalogExercises));
   });
 
+  for (const id of ['completed-reps', 'completed-weight']) {
+    const input = document.getElementById(id);
+    input.addEventListener('input', () => {
+      input.value = id === 'completed-reps'
+        ? input.value.replace(/\D/g, '')
+        : input.value.replace(/[^\d.,]/g, '').replace(/([.,])([\d.,]*)/, (_, separator, tail) => separator + tail.replace(/\D/g, ''));
+    });
+  }
+
   document.getElementById('complete-exercise-button')?.addEventListener('click', () => {
     const exercise = workoutExercises[currentExerciseIndex];
-    document.getElementById('completed-reps').value = exercise?.reps || '';
-    document.getElementById('completed-weight').value = exercise?.weight || '';
+    const defaults = seriesDefaults(exercise);
+    document.getElementById('completed-reps').value = /^\d+$/.test(defaults.reps) ? defaults.reps : '';
+    document.getElementById('completed-weight').value = /^\d+([.,]\d+)?$/.test(defaults.weight) ? defaults.weight : '';
     document.getElementById('completed-discomfort').value = '';
     exerciseDialog.showModal();
   });

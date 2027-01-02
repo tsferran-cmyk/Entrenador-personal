@@ -26,9 +26,11 @@ Si ja n’has fet alguna, pots continuar, descartar la sessió o desar-la
 com a parcial. Una sessió parcial conserva les sèries registrades i no
 fa avançar el pla mensual. Tocar fora del diàleg equival a continuar.
 
-El cronòmetre es pausa mentre el diàleg de sortida és obert i quan
-l’aplicació perd el focus o passa a segon pla. Es reprèn quan l’aplicació
-torna a estar activa i el diàleg ja està tancat.
+El cronòmetre continua en segon pla mentre la sessió segueix oberta. Es pausa amb el diàleg de sortida obert.
+
+## Instal·lació de Fit Flow
+
+Obre el web per HTTPS. A Chrome o Edge, tria **Instal·la l'aplicació** al menú. A Safari per a iPhone, tria **Compartir → Afegir a la pantalla d'inici**. Cal connexió per accedir a Drive.
 
 ## Plans mensuals i Pim pam
 
@@ -93,6 +95,8 @@ filtres, reduir la durada o ampliar el catàleg. Els plans anteriors continuen
 obrint-se quan les combinacions noves tenen zero dies.
 Els fitxers mensuals antics, sense la nova distribució, demanen confirmar-ne la regeneració.
 
+En força de cos sencer, tant Pim pam com els plans nous alternen tronc superior, tronc inferior i core.
+
 Pim pam genera una sessió: primer modalitat i, si és força, zones corporals.
 Si s'escullen diverses zones concretes de força, també s'alternen els exercicis.
 Força + mobilitat ja no és una opció del qüestionari.
@@ -105,6 +109,17 @@ Proves locals: `tests/run-catalog-tests.ps1`,
 `tests/run-workout-ui-tests.ps1`, `tests/run-workout-ui-tests.ps1 -Monthly`
 i `tests/run-workout-ui-tests.ps1 -Demo`.
 El nou flux de consulta i edició es comprova amb `tests/run-workout-ui-tests.ps1 -Hub`.
+
+## Valors de les sèries
+
+En una proposta nova sense historial es mostra 1/1 (editable), sense repeticions
+ni pes. En desar la sessió, també si és parcial, `Repeticions actuals.xlsx`
+conserva el total de sèries configurat i els últims valors acceptats per exercici
+(ID, o nom si no té ID). El fitxer és independent del mes. El registre mensual
+conserva cada sèrie per separat.
+
+A partir de la segona sèrie, la pantalla i el formulari proposen les repeticions
+i el pes de la darrera sèrie confirmada del mateix exercici, per davant dels objectius del fitxer. Les molèsties no es copien. Les repeticions són enteres i el pes admet decimals amb coma o punt.
 
 ## Temps de les propostes
 
